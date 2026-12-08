@@ -1,6 +1,9 @@
 # 결석신고서 작성 (absence-report-form)
 
 결석신고서 한글(HWPX) 양식을 웹 화면에서 빠르게 채워 **HWPX 다운로드 · PDF/인쇄 · 미리보기**까지 하는 정적 웹앱입니다.
+
+**바로 쓰기 → https://ngryun.github.io/absence-report-form/**
+
 [출장신청서 자동작성(business-trip-form)](https://github.com/ngryun/business-trip-form)과 같은 구조(Vite + TypeScript + rhwp 엔진)로 만들었습니다.
 
 서버가 없습니다. 학생 명단과 입력값은 **이 브라우저에만** 저장되고 어디로도 보내지 않습니다. 글꼴·양식·엔진도 모두 같은 사이트에서 받습니다.
