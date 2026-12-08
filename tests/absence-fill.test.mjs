@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  FIELD_LABELS, displayWidth, emptyValues, fillAbsenceReport, fitBlank, sectionPlainText, splitDate, templateSchoolName,
+} from '../src/absence-fill.ts';
+import { LONG_REASON, sampleValues, template } from './helpers.mjs';
+
+const fill = (values, mode = 'file') => fillAbsenceReport(template.sectionXml, template.headerXml, [].concat(values), mode);
+const lines = (values, mode) => sectionPlainText(fill(values, mode).sectionXml).split('\n');
+const templateLines = sectionPlainText(template.sectionXml).split('\n');
+const lineWith = (list, needle) => {
+  const found = list.find((line) => line.includes(needle));
+  assert.ok(found !== undefined, `「${needle}」 줄이 있어야 한다`);
+  return found;
+};
+
+test('글자 폭: 한글·기호는 2칸, 영문·숫자·공백은 1칸', () => {
+  assert.equal(displayWidth('홍길동'), 6);
+  assert.equal(displayWidth('3-2 A'), 5);
+  assert.equal(displayWidth('○'), 2);
+});
+
+test('빈칸 맞추기: 폭을 지키고, 넘치면 값만, 비면 빈칸 그대로', () => {
+  assert.equal(fitBlank('3', 5), '  3  ');
+  assert.equal(fitBlank('12', 5), '  12 ');
+  assert.equal(fitBlank('○', 4), ' ○ ');
+  assert.equal(fitBlank('', 5), '     ');
+  assert.equal(fitBlank('아주긴이름입니다', 4), '아주긴이름입니다');
+  assert.equal(fitBlank('아주긴이름입니다', 4, 'center', 1), ' 아주긴이름입니다 ');
+  assert.equal(fitBlank('약봉투', 12, 'left'), ' 약봉투     ');
+  assert.equal(displayWidth(fitBlank('홍판서', 16, 'center', 1)), 16);
+});
+
+test('날짜 나누기', () => {
+  assert.deepEqual(splitDate('2026-12-07'), { year: '2026', month: '12', day: '7' });
+  assert.equal(splitDate('12/7'), null);
+  assert.equal(splitDate(''), null);
+});
+
+test('양식의 모든 칸을 찾는다', () => {
+  assert.deepEqual(fill(sampleValues()).missing, []);
+  assert.equal(templateSchoolName(template.sectionXml), '간성초등학교');
+});
+
+test('값이 없으면 양식을 한 글자도 바꾸지 않는다', () => {
+  const result = fill({ ...emptyValues(), schoolName: '간성초등학교' });
+  assert.equal(result.sectionXml, template.sectionXml);
+  assert.equal(result.headerXml, template.headerXml);
+});
+
+test('모든 칸에 값이 들어간다', () => {
+  const out = lines(sampleValues());
+  assert.ok(lineWith(out, '학년').endsWith('제  3  학년  2  반  15 번'));
+  assert.ok(lineWith(out, '성   명').endsWith('성   명  홍길동'));
+  assert.equal(lineWith(out, '일부터'), ' 2026 년  12 월  7  일부터');
+  assert.equal(lineWith(out, '일까지'), ' 2026 년  12 월  8  일까지 (        2       일간)');
+  assert.ok(out.includes('감기'));
+  assert.ok(!out.some((line) => line.includes('병명 또는 사유')), '안내문은 사유로 바뀐다');
+  assert.match(lineWith(out, '의사진단서'), /\(  ○ \)\s*$/);
+  assert.match(lineWith(out, '약봉투'), /\(     \)$/);
+  assert.match(lineWith(out, '㈐'), /^㈐ 기타 \( 진료비 영수증 +\)$/);
+  assert.equal(lineWith(out, '회수요청'), '회수요청(    ), 파쇄요청( ○ )');
+  assert.ok(lineWith(out, '보호자').endsWith('보호자(법정대리인)     홍판서     (인)'));
+  assert.equal(lineWith(out, '결석종류').trim(), '\u{F02CE} 결석종류 : 질병( ○ ), 미인정(    ), 기타(    ), 출석인정(    )');
+  assert.ok(lineWith(out, '진단서, 의견서').includes('기타(    영수증   ), 없음'));
+  assert.ok(lineWith(out, '전화 연락').includes('▪전화 연락 (  ○ )  ▪가정 방문 (     )'));
+  assert.equal(lineWith(out, '대화자'), ' (  12 월  7 일  9 시    대화자(학생과의 관계): 어머니             )');
+  assert.equal(lineWith(out, '발행기관'), '※ 증명서류 발행일: 2026년 12 월  7 일   발행기관: 속초의료원');
+  assert.ok(lineWith(out, '학급 담임').includes('학급 담임     남궁연     (인)'));
+  // 한 줄짜리 날짜: 첫째는 제출일, 둘째는 담임 확인일
+  assert.deepEqual(out.filter((line) => /^2026년 +\d+ +월 +\d+ +일$/.test(line)), ['2026년  12 월  9  일', '2026년  12 월  9  일']);
+});
+
+test('값을 넣어도 줄 폭이 양식과 같다 — (인)·단위 글자가 제자리에 있다', () => {
+  const out = lines(sampleValues());
+  for (const needle of ['학년', '일부터', '일까지', '의사진단서', '㈐', '회수요청', '보호자', '결석종류', '진단서, 의견서', '전화 연락', '대화자', '학급 담임']) {
+    assert.equal(displayWidth(lineWith(out, needle)), displayWidth(lineWith(templateLines, needle)), needle);
+  }
+});
+
+test('제출일과 담임 확인일은 따로 들어가고 연도도 날짜를 따른다', () => {
+  const out = lines(sampleValues({ submitDate: '2027-01-04', teacherDate: '2027-01-05', issueDate: '2027-01-04' }));
+  assert.ok(out.includes('2027년  1  월  4  일'));
+  assert.ok(out.includes('2027년  1  월  5  일'));
+  assert.ok(lineWith(out, '발행기관').includes('발행일: 2027년  1 월  4 일'));
+});
+
+test('학교 이름을 바꾼다 (끝의 「장」은 한 번만)', () => {
+  assert.ok(lines(sampleValues({ schoolName: '설악초등학교' })).includes('설악초등학교장 귀하'));
+  assert.ok(lines(sampleValues({ schoolName: '설악초등학교장' })).includes('설악초등학교장 귀하'));
+  assert.ok(lines(sampleValues({ schoolName: '' })).includes('간성초등학교장 귀하'));
+});
+
+test('확인방법 기타: 글자가 있으면 글자를, 없으면 표시 기호를 넣는다', () => {
+  assert.match(lineWith(lines(sampleValues({ confirmMethod: 'other', confirmOther: '문자' })), '전화 연락'), /기타 \(  문자 \)$/);
+  assert.match(lineWith(lines(sampleValues({ confirmMethod: 'other', confirmOther: '' })), '전화 연락'), /기타 \(   ○  \)$/);
+  assert.match(lineWith(lines(sampleValues({ confirmMethod: 'visit' })), '전화 연락'), /전화 연락 \(     \)  ▪가정 방문 \(  ○ \)/);
+});
+
+test('표시 기호를 바꿀 수 있다', () => {
+  assert.equal(lineWith(lines(sampleValues({ mark: 'V' })), '회수요청'), '회수요청(    ), 파쇄요청(  V )');
+});
+
+test('고른 낱말(하였으므로·의견서)은 굵은 밑줄 글자모양으로 바뀌고, 머리 XML 에 그 모양이 추가된다', () => {
+  const result = fill(sampleValues());
+  const before = Number(/<hh:charProperties itemCnt="(\d+)"/.exec(template.headerXml)[1]);
+  const after = Number(/<hh:charProperties itemCnt="(\d+)"/.exec(result.headerXml)[1]);
+  assert.ok(after > before, '새 글자모양이 추가된다');
+  assert.equal([...result.headerXml.matchAll(/<hh:charPr id="/g)].length, after, 'itemCnt 와 실제 개수가 같다');
+  for (const word of ['하였으므로', '의견서']) {
+    const run = new RegExp(`<hp:run charPrIDRef="(\\d+)"><hp:t>${word}</hp:t></hp:run>`).exec(result.sectionXml);
+    assert.ok(run, `${word} 이 따로 떨어진 run 이어야 한다`);
+    const charPr = new RegExp(`<hh:charPr id="${run[1]}"[\\s\\S]*?</hh:charPr>`).exec(result.headerXml)[0];
+    assert.match(charPr, /<hh:bold\/>/);
+    assert.match(charPr, /<hh:underline type="BOTTOM"/);
+  }
+  // 고르지 않은 낱말은 그대로
+  assert.ok(!/<hp:t>하고자<\/hp:t>/.test(result.sectionXml));
+});
+
+test('사유는 안내문의 기울임 글자모양이 아닌 보통 글자모양으로 들어간다', () => {
+  const result = fill(sampleValues());
+  const run = /<hp:run charPrIDRef="(\d+)"><hp:t>감기<\/hp:t><\/hp:run>/.exec(result.sectionXml);
+  assert.ok(run);
+  const charPr = new RegExp(`<hh:charPr id="${run[1]}"[\\s\\S]*?</hh:charPr>`).exec(result.headerXml)[0];
+  assert.doesNotMatch(charPr, /<hh:italic\/>/);
+});
+
+test('XML 특수문자와 줄바꿈을 안전하게 넣는다', () => {
+  const result = fill(sampleValues({ reason: '감기 & <기침>\n"심함"', guardianName: 'A&B' }));
+  assert.match(result.sectionXml, /<hp:t>감기 &amp; &lt;기침&gt; "심함"<\/hp:t>/);
+  assert.match(result.sectionXml, /A&amp;B/);
+  assert.ok(sectionPlainText(result.sectionXml).includes('감기 & <기침> "심함"'));
+});
+
+test('한 줄에 들어가는 문단은 양식의 줄 정보를 그대로 둔다', () => {
+  const result = fill(sampleValues());
+  const count = (xml) => [...xml.matchAll(/<hp:linesegarray>/g)].length;
+  assert.equal(count(result.sectionXml), count(template.sectionXml));
+  assert.equal([...result.sectionXml.matchAll(/<hp:lineseg /g)].length, [...template.sectionXml.matchAll(/<hp:lineseg /g)].length);
+});
+
+/** 채운 결과에서 `needle` 이 든 문단의 글자 크기(1/100pt)들과 줄 정보를 뽑는다. */
+function paraInfo(result, needle) {
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const para = new RegExp(`<hp:p [^>]*>(?:(?!<hp:p ).)*?${escaped}.*?</hp:p>`).exec(result.sectionXml)[0];
+  const heightOf = (id) => Number(/ height="(\d+)"/.exec(new RegExp(`<hh:charPr id="${id}"[^>]*>`).exec(result.headerXml)[0])[1]);
+  const run = new RegExp(`<hp:run charPrIDRef="(\\d+)"><hp:t>[^<]*${escaped}`).exec(para);
+  const segs = [...para.matchAll(/<hp:lineseg textpos="(\d+)" vertpos="(\d+)" vertsize="(\d+)" textheight="(\d+)" baseline="(\d+)" spacing="(\d+)"/g)]
+    .map((m) => ({ textpos: Number(m[1]), vertpos: Number(m[2]), vertsize: Number(m[3]), spacing: Number(m[6]) }));
+  return { height: heightOf(run[1]), segs, hasLineseg: para.includes('<hp:linesegarray>') };
+}
+const fields = (notes) => notes.map((note) => note.field);
+
+test('결석내용이 한 줄을 넘으면 글자를 줄여 한 줄에 넣는다 (11pt → 10pt → 9pt)', () => {
+  for (const [count, height] of [[28, 1100], [29, 1000], [31, 1000], [32, 900], [35, 900]]) {
+    for (const mode of ['preview', 'file']) {
+      const result = fill(sampleValues({ reason: '가'.repeat(count) }), mode);
+      const info = paraInfo(result, '가가');
+      assert.equal(info.height, height, `${count}자 ${mode}`);
+      // 한 줄 — 줄 높이도 글자 크기를 따라 줄어든다.
+      assert.deepEqual(info.segs.map((seg) => seg.vertsize), [height], `${count}자 ${mode}`);
+      assert.deepEqual(fields(result.shrunk), height === 1100 ? [] : ['reason']);
+      assert.deepEqual(result.overflow, []);
+    }
+  }
+});
+
+test('더 길면 칸 높이가 허락하는 두 줄까지 쓴다 — 미리보기용은 줄 정보를 계산해 적고, 파일용은 빼서 한글이 계산하게 한다', () => {
+  const preview = fill(sampleValues({ reason: LONG_REASON }), 'preview');
+  const info = paraInfo(preview, '독감');
+  assert.equal(info.height, 900, '9pt');
+  assert.equal(info.segs.length, 2, '두 줄');
+  assert.deepEqual([info.segs[0].textpos, info.segs[0].vertpos], [0, 0]);
+  assert.equal(info.segs[1].vertpos, 900 + 540, '둘째 줄은 줄 높이(900) + 줄 간격(160% → 540) 아래');
+  // 낱말(어절) 단위로 넘긴다 — 둘째 줄은 낱말의 첫 글자에서 시작한다.
+  assert.equal(LONG_REASON[info.segs[1].textpos - 1], ' ');
+  // 두 줄의 높이(마지막 줄 간격까지 쳐도)가 칸에 남는 높이 안이다: 칸 3080 − 여백 282, 봐주는 범위 100.
+  assert.ok(2 * (900 + 540) <= 3080 - 282 + 100);
+  assert.deepEqual(preview.overflow, []);
+
+  const file = fill(sampleValues({ reason: LONG_REASON }), 'file');
+  assert.equal(paraInfo(file, '독감').hasLineseg, false);
+  assert.equal(paraInfo(file, '독감').height, 900);
+});
+
+test('두 줄에도 안 들어가면 더 줄이고(7.5pt), 그래도 넘치면 알린다', () => {
+  const small = fill(sampleValues({ reason: '가'.repeat(76) }), 'preview');
+  assert.equal(paraInfo(small, '가가').height, 750);
+  assert.equal(paraInfo(small, '가가').segs.length, 2);
+  assert.deepEqual(small.overflow, []);
+
+  const over = fill([sampleValues(), sampleValues({ reason: `${LONG_REASON} `.repeat(3) })], 'preview');
+  assert.deepEqual(over.overflow, [{ record: 1, field: 'reason' }]);
+  assert.ok(FIELD_LABELS.reason);
+});
+
+test('담임 확인 칸은 남는 높이가 한 줄뿐이다 — 긴 발행기관은 줄을 넘기고, 또 긴 글이 오면 줄이거나 알린다', () => {
+  // 조금 긴 이름은 글자를 줄여 한 줄에
+  const fitted = fill(sampleValues({ issuer: '연세소아과의원' }), 'preview');
+  assert.equal(paraInfo(fitted, '발행기관').segs.length, 1);
+  assert.deepEqual(fields(fitted.shrunk), ['issue']);
+  // 더 길면 칸 안에서 한 줄 더 쓴다 (원래 크기 그대로)
+  const wrapped = fill(sampleValues({ issuer: '강원대학교병원 소아청소년과' }), 'preview');
+  assert.equal(paraInfo(wrapped, '발행기관').segs.length, 2);
+  assert.deepEqual(wrapped.shrunk, []);
+  assert.deepEqual(wrapped.overflow, []);
+  // 줄을 넘긴 문단은 왼쪽 정렬 문단모양으로 바꾼다 (양쪽 정렬이면 앞줄 띄어쓰기가 벌어진다) — 다른 문단은 그대로.
+  const paraPrOf = (result) => /<hp:p [^>]*paraPrIDRef="(\d+)"[^>]*><hp:run charPrIDRef="\d+"><hp:t>※ 증명서류/.exec(result.sectionXml)[1];
+  const alignOf = (result, id) => new RegExp(`<hh:paraPr id="${id}"[^>]*><hh:align horizontal="([A-Z_]+)"`).exec(result.headerXml)[1];
+  assert.equal(alignOf(fitted, paraPrOf(fitted)), 'JUSTIFY');
+  assert.equal(alignOf(wrapped, paraPrOf(wrapped)), 'LEFT');
+  const count = (xml) => Number(/<hh:paraProperties itemCnt="(\d+)"/.exec(xml)[1]);
+  assert.equal(count(wrapped.headerXml), count(template.headerXml) + 1);
+  assert.equal([...wrapped.headerXml.matchAll(/<hh:paraPr id="/g)].length, count(wrapped.headerXml));
+  // 같은 칸에서 두 군데가 줄을 넘길 수는 없다
+  const both = fill(sampleValues({ issuer: '강원대학교병원 소아청소년과', confirmPerson: '어머니와 아버지 그리고 할머니 할아버지 모두 함께' }), 'preview');
+  assert.deepEqual(fields(both.overflow), ['issue']);
+});
+
+test('긴 이름은 앞의 자리 맞춤 공백을 덜어 (인) 이 제자리에 있게 한다', () => {
+  for (const over of [{ guardianName: 'Nguyen Thi Thanh Huong' }, { teacherName: 'Alexander Maximilian Kim' }]) {
+    const result = fill(sampleValues(over));
+    const out = sectionPlainText(result.sectionXml).split('\n');
+    const needle = over.guardianName ? '보호자' : '학급 담임';
+    assert.equal(displayWidth(lineWith(out, needle)), displayWidth(lineWith(templateLines, needle)), needle);
+    assert.ok(lineWith(out, needle).includes(` ${Object.values(over)[0]} (인)`));
+    assert.deepEqual(result.overflow, []);
+    assert.deepEqual(result.shrunk, []);
+  }
+});
+
+test('여러 장: 한 장씩 쪽을 나누고 구역 설정은 첫 장에만 둔다', () => {
+  const result = fill([sampleValues(), sampleValues({ number: '16', studentName: '김철수' }), sampleValues({ number: '17', studentName: '이영희' })]);
+  assert.equal([...result.sectionXml.matchAll(/<hp:secPr /g)].length, 1);
+  assert.equal([...result.sectionXml.matchAll(/pageBreak="1"/g)].length, 2);
+  const text = sectionPlainText(result.sectionXml);
+  for (const name of ['홍길동', '김철수', '이영희']) assert.ok(text.includes(`성   명  ${name}`), name);
+  const ids = [...result.sectionXml.matchAll(/<hp:tbl id="(\d+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length, '표 id 가 겹치지 않는다');
+  assert.deepEqual(result.missing, []);
+});
+
+test('찾는 칸 목록에 이름이 모두 있다', () => {
+  for (const key of ['student', 'name', 'reason', 'teacher']) assert.ok(FIELD_LABELS[key]);
+});

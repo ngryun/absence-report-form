@@ -1,0 +1,23 @@
+{
+  "name": "absence-report-form",
+  "version": "1.0.0",
+  "private": true,
+  "description": "결석신고서(HWPX) 양식을 웹에서 빠르게 채워 HWPX·PDF로 내려받는 정적 웹앱",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@rhwp/core": "0.7.11",
+    "pako": "^2.1.0"
+  },
+  "devDependencies": {
+    "@types/pako": "^2.0.4",
+    "typescript": "^6.0.2",
+    "vite": "^8.0.8"
+  }
+}
