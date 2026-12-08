@@ -102,29 +102,18 @@
 
               <fieldset id="sign-fieldset" class="sign" hidden>
                 <legend>보호자 서명 받기</legend>
-                <p class="field-hint">신고서 내용을 담은 링크를 학부모님께 보내면, 휴대전화에서 내용을 확인하고 손으로 서명합니다. <b>신고서 내용은 링크 안에만 담기고 서버에는 저장되지 않습니다.</b> 서명은 암호화해 보관하고 30일 뒤 지워집니다.</p>
-                <div id="sign-current" class="sign__current" hidden>
-                  <img id="sign-current-image" alt="받은 보호자 서명" />
-                  <span id="sign-current-text"></span>
-                  <button type="button" id="btn-sign-remove" title="신고서에서만 뺍니다. 받은 서명은 목록에 남습니다.">서명 빼기</button>
-                </div>
+                <p class="field-hint">신고서 내용을 담은 링크를 학부모님께 보내면, 휴대전화에서 확인하고 손으로 서명합니다. 서명이 오면 신고서의 (인) 자리에 저절로 들어갑니다. <b>신고서 내용은 링크 안에만 담기고 서버에는 저장되지 않습니다.</b> 서명은 암호화해 보관하고 30일 뒤 지워집니다.</p>
                 <button type="button" id="btn-sign-create" class="sign__create">서명 요청 링크 만들기</button>
-                <div id="sign-share" class="sign__share" hidden>
-                  <label for="sign-link" id="sign-share-title">학부모님께 보낼 링크</label>
-                  <input id="sign-link" type="text" readonly spellcheck="false" />
-                  <div class="sign__share-actions">
-                    <button type="button" id="btn-sign-copy-message">안내 문구와 함께 복사</button>
-                    <button type="button" id="btn-sign-copy">링크만 복사</button>
-                    <button type="button" id="btn-sign-share" hidden>공유…</button>
-                  </div>
-                  <p id="sign-local-note" class="field-hint sign__local-note" hidden>지금은 이 컴퓨터에서만 열리는 주소로 쓰고 있어, 이 링크는 학부모님 휴대전화에서 열리지 않습니다. 보낼 링크는 인터넷에 올린 사이트에서 만들어 주세요.</p>
+                <div id="sign-now" class="sign__now" hidden>
+                  <span id="sign-now-text"></span>
+                  <button type="button" id="btn-sign-again" title="같은 내용으로 새 링크를 만들어 서명을 다시 받습니다" hidden>서명 다시 요청</button>
                 </div>
                 <div id="sign-requests" class="sign__requests" hidden>
                   <div class="sign__requests-head">
-                    <span>보낸 서명 요청</span>
-                    <button type="button" id="btn-sign-check" title="화면을 보고 있는 동안에는 1분마다 저절로 확인합니다">지금 확인</button>
+                    <span class="sign__requests-title">보낸 서명 요청 <span id="sign-requests-summary" class="sign__requests-summary"></span></span>
+                    <button type="button" id="btn-sign-check" title="서명이 왔는지 지금 확인합니다. 화면을 보고 있는 동안에는 1분마다 저절로 확인합니다.">새로 고침</button>
                   </div>
-                  <ul id="sign-request-list"></ul>
+                  <ul id="sign-request-list" class="sign__list"></ul>
                 </div>
               </fieldset>
             </div>

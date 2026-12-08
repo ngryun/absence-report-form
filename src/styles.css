@@ -351,52 +351,102 @@ html, body {
 }
 .sign .sign__create:hover { background: #dbeafe; }
 
-.sign__current {
+/* 지금 신고서의 상태 — 이미 요청했거나 서명을 받았으면 단추 대신 보인다 */
+.sign__now {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
-  padding: 6px 8px;
-  border: 1px solid #6ee7b7;
+  padding: 8px 10px;
+  border: 1px solid #bfdbfe;
   border-radius: 8px;
-  background: #ecfdf5;
+  background: #eff6ff;
   font-size: 12px;
-  color: #065f46;
+  line-height: 1.45;
+  color: #1e40af;
 }
-.sign__current[hidden] { display: none; }
-.sign__current img { flex: 0 0 auto; width: 72px; height: 30px; object-fit: contain; border-radius: 4px; background: #fff; }
-.sign__current span { flex: 1; min-width: 0; }
-.sign__current button { flex: 0 0 auto; }
-
-.sign__share { margin-top: 10px; padding: 8px 10px 10px; border: 1px solid #bfdbfe; border-radius: 8px; background: #f8fafc; }
-.sign__share[hidden] { display: none; }
-.sign__share label { margin-bottom: 4px; font-weight: 600; color: #1e40af; }
-.sign__share input[type="text"] { font-size: 12px; color: #4b5563; background: #fff; text-overflow: ellipsis; }
-.sign__share-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.sign__share-actions button:first-child { background: #2563eb; border-color: #1d4ed8; color: #fff; font-weight: 600; }
-.sign__share-actions button:first-child:hover { background: #1d4ed8; }
+.sign__now[hidden] { display: none; }
+.sign__now span { flex: 1; min-width: 0; }
+.sign__now button { flex: 0 0 auto; }
+.sign__now.is-signed { border-color: #a7f3d0; background: #ecfdf5; color: #065f46; }
+.sign__now.is-signed span::before { content: "✓ "; font-weight: 700; }
 .sign__local-note { margin: 8px 0 0; color: #b45309; }
 
-.sign__requests { margin-top: 12px; }
+/* 보낸 서명 요청 — 한 건에 카드 한 장 */
+.sign__requests { margin-top: 14px; }
 .sign__requests[hidden] { display: none; }
-.sign__requests-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; color: #374151; }
-.sign__requests ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 190px; overflow-y: auto; }
-.sign-request {
+.sign__requests-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sign__requests-title { font-size: 12px; font-weight: 700; color: #374151; }
+.sign__requests-summary { margin-left: 4px; font-weight: 500; color: #6b7280; }
+.sign__list { display: grid; gap: 6px; list-style: none; margin: 8px 0 0; padding: 0; }
+.sign-card {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
   align-items: center;
-  padding: 6px 0;
-  border-top: 1px solid #f3f4f6;
+  padding: 9px 10px 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
   font-size: 12px;
 }
-.sign-request__title { font-weight: 600; color: #111827; overflow-wrap: anywhere; }
-.sign-request__state { grid-column: 1; color: #6b7280; }
-.sign-request__actions { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; gap: 4px; }
-.sign-request.is-signed .sign-request__state { color: #047857; }
-.sign-request.is-rejected .sign-request__state { color: #b91c1c; }
-.sign .sign-request__remove { border-color: transparent; background: none; color: #9ca3af; padding: 6px 7px; }
-.sign .sign-request__remove:hover { background: none; border-color: transparent; color: #b91c1c; }
+.sign-card.is-signed { border-color: #a7f3d0; background: #f0fdf4; }
+.sign-card.is-rejected { border-color: #fecaca; background: #fef2f2; }
+.sign-card.is-current { box-shadow: inset 3px 0 0 #2563eb; }
+.sign-card__title { font-size: 13px; font-weight: 600; color: #111827; overflow-wrap: anywhere; }
+.sign-card__where {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.sign-card__chip {
+  justify-self: end;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.sign-card.is-signed .sign-card__chip { background: #059669; color: #fff; }
+.sign-card.is-rejected .sign-card__chip { background: #fee2e2; color: #b91c1c; }
+.sign-card__meta { grid-column: 1; color: #6b7280; overflow-wrap: anywhere; }
+.sign-card__meta span { white-space: nowrap; }
+.sign-card__meta span.is-name { white-space: normal; }
+.sign-card.is-rejected .sign-card__meta { grid-column: 1 / -1; color: #b91c1c; }
+.sign-card__thumb {
+  grid-column: 2;
+  grid-row: 2 / span 2;
+  justify-self: end;
+  align-self: end;
+  width: 92px;
+  height: 40px;
+  padding: 2px;
+  object-fit: contain;
+  border: 1px solid #d1fae5;
+  border-radius: 6px;
+  background: #fff;
+}
+.sign-card__actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin-top: 7px; }
+.sign-card.is-signed .sign-card__actions { grid-column: 1; }
+.sign .sign-card__view { background: #059669; border-color: #047857; color: #fff; font-weight: 600; }
+.sign .sign-card__view:hover { background: #047857; border-color: #047857; }
+.sign .sign-card__toggle { border-color: #93c5fd; color: #1d4ed8; font-weight: 600; }
+.sign .sign-card__remove { margin-left: auto; border-color: transparent; background: none; color: #9ca3af; padding: 6px 4px; }
+.sign .sign-card__remove:hover { background: none; border-color: transparent; color: #b91c1c; text-decoration: underline; }
+
+.sign-card__share { grid-column: 1 / -1; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #d1d5db; }
+.sign-card__share label { margin-bottom: 4px; font-weight: 600; color: #1e40af; }
+.sign-card__share input[type="text"] { font-size: 12px; color: #4b5563; background: #f9fafb; text-overflow: ellipsis; }
+.sign-card__share-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sign .sign-card__copy { background: #2563eb; border-color: #1d4ed8; color: #fff; font-weight: 600; }
+.sign .sign-card__copy:hover { background: #1d4ed8; border-color: #1d4ed8; }
 
 /* ───────────── 미리보기 ───────────── */
 .preview-pane { position: relative; overflow: hidden; background: #e5e7eb; }

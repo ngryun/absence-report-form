@@ -6,7 +6,7 @@
  *
  * 이 파일은 DOM 을 쓰지 않는다 — 테스트(Node)에서 그대로 돌린다.
  */
-import { decodeReport, type SharedReport, type SignedRecord } from './sign-link.ts';
+import { decodeReport, sameContent, type SharedReport, type SignedRecord } from './sign-link.ts';
 import { decodeBase64, pngSize } from './png.ts';
 
 export interface SignRequest {
@@ -83,4 +83,45 @@ export function requestTitle(report: SharedReport): string {
   const to = short(report.endDate);
   const period = from && to && from !== to ? `${from}~${to}` : from;
   return period ? `${who} · ${period}` : who;
+}
+
+// ---------------------------------------------------------------------------
+// 목록에서 찾기 · 늘어놓기
+
+export type RequestState = 'signed' | 'waiting' | 'rejected';
+
+export const requestState = (request: SignRequest): RequestState =>
+  request.signature ? 'signed' : (request.rejected ? 'rejected' : 'waiting');
+
+const signedTime = (request: SignRequest): string => request.signature?.signedAt ?? '';
+
+/**
+ * 이 내용으로 받은 서명이 있는 요청. 같은 내용으로 여러 번 받았으면, 지금 신고서에 들어 있는 서명(currentPng)의
+ * 요청을 그대로 두고, 그런 것이 없으면 가장 최근에 받은 것을 고른다.
+ */
+export function signedRequestFor(list: SignRequest[], report: SharedReport, currentPng = ''): SignRequest | undefined {
+  const matches = list.filter((request) => request.signature && sameContent(report, request.report));
+  return matches.find((request) => request.signature!.png === currentPng)
+    ?? matches.sort((a, b) => signedTime(b).localeCompare(signedTime(a)) || b.createdAt - a.createdAt)[0];
+}
+
+/** 이 내용으로 보내 두고 아직 서명을 기다리는 요청 (가장 최근 것). */
+export function waitingRequestFor(list: SignRequest[], report: SharedReport): SignRequest | undefined {
+  return list
+    .filter((request) => requestState(request) === 'waiting' && sameContent(report, request.report))
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+}
+
+const STATE_ORDER: Record<RequestState, number> = { signed: 0, rejected: 1, waiting: 2 };
+
+/**
+ * 목록에 늘어놓는 순서 — 지금 보고 있는 신고서의 요청을 맨 위에, 그 아래로 서명 완료(최근에 받은 것부터),
+ * 쓸 수 없는 것, 기다리는 것(최근에 요청한 것부터).
+ */
+export function orderRequests(list: SignRequest[], isCurrent: (request: SignRequest) => boolean): SignRequest[] {
+  return [...list].sort((a, b) =>
+    Number(isCurrent(b)) - Number(isCurrent(a))
+    || STATE_ORDER[requestState(a)] - STATE_ORDER[requestState(b)]
+    || signedTime(b).localeCompare(signedTime(a))
+    || b.createdAt - a.createdAt);
 }

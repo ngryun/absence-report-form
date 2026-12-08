@@ -181,6 +181,9 @@ function setupTabs(): void {
   }
 }
 
+/** 미리보기가 보이게 한다 — 휴대폰에서는 입력 폼을 접어야 보인다. (setupPanelToggle 이 채운다) */
+let revealPreview: () => void = () => { /* 아직 준비 전 */ };
+
 function setupPanelToggle(): void {
   const body = document.querySelector('.app-body') as HTMLElement;
   const toggle = document.getElementById('btn-toggle-panel') as HTMLButtonElement;
@@ -193,6 +196,9 @@ function setupPanelToggle(): void {
   // 휴대폰에서는 미리보기가 먼저 보이게 접어 둔다.
   setCollapsed(window.matchMedia('(max-width: 800px)').matches);
   toggle.addEventListener('click', () => setCollapsed(!body.classList.contains('panel-collapsed')));
+  revealPreview = () => {
+    if (window.matchMedia('(max-width: 800px)').matches) setCollapsed(true);
+  };
   document.getElementById('btn-show-preview')?.addEventListener('click', () => setCollapsed(true));
   document.getElementById('btn-mobile-edit')?.addEventListener('click', () => setCollapsed(false));
 }
@@ -464,7 +470,7 @@ function addToQueue(): void {
   rememberRecents([values]);
   for (const name of STUDENT_FIELDS) input(name).value = '';
   onFormChanged();
-  scrollPreviewToLastPage = true;
+  scrollPreviewTo = Infinity;
   setStatus(`${queueLabel(values)} 신고서를 담았습니다. 다음 학생을 고르세요 (기간·사유는 그대로 두었습니다).`);
   input('number').focus();
 }
@@ -487,7 +493,8 @@ let template: AbsenceTemplate | null = null;
 let canvasView: CanvasView | null = null;
 let renderTimer = 0;
 let warnedMissing = false;
-let scrollPreviewToLastPage = false;
+/** 다음에 그린 뒤 미리보기를 이 순번의 신고서(쪽)로 옮긴다. 끝 쪽은 Infinity. */
+let scrollPreviewTo: number | null = null;
 
 /** 미리보기에 그릴 신고서들 — 모아 둔 것 뒤에 지금 적는 것. */
 function previewRecords(): AbsenceValues[] {
@@ -549,9 +556,10 @@ function renderNow(): void {
     } else {
       redrawPreview();
     }
-    if (scrollPreviewToLastPage) {
-      scrollPreviewToLastPage = false;
-      const offset = canvasView.getVirtualScroll().getPageOffset(wasm.pageCount - 1);
+    if (scrollPreviewTo !== null) {
+      const page = Math.max(0, Math.min(scrollPreviewTo, wasm.pageCount - 1));
+      scrollPreviewTo = null;
+      const offset = canvasView.getVirtualScroll().getPageOffset(page);
       previewContainer.scrollTop = Math.max(0, offset - 10);
     }
   } catch (err) {
@@ -586,14 +594,24 @@ function setupSigning(): void {
       input('guardianSign').value = png;
       if (name !== undefined) input('guardianName').value = name;
     },
-    loadSigned(report: SharedReport, signature: SignedRecord) {
+    loadReport(report: SharedReport, signature: SignedRecord | null) {
       const current = readForm();
       // 학교 이름은 지금 설정을 따르고, 담임 확인 칸은 그대로 둔다.
-      writeForm({ ...current, ...report, schoolName: current.schoolName, guardianName: signature.name, guardianSign: signature.png });
+      writeForm({
+        ...current, ...report, schoolName: current.schoolName,
+        guardianName: signature?.name ?? report.guardianName, guardianSign: signature?.png ?? '',
+      });
       daysManual = report.days !== String(countSchoolDays(report.startDate, report.endDate)?.days ?? '');
       onFormChanged();
     },
     changed: onFormChanged,
+    showPreview(queueIndex) {
+      // 모아 둔 신고서 뒤에 지금 폼의 신고서가 온다 (previewRecords).
+      scrollPreviewTo = queueIndex ?? queue.length;
+      revealPreview();
+      window.clearTimeout(renderTimer);
+      renderTimer = window.setTimeout(renderNow, 120);
+    },
     status: setStatus,
   });
 }

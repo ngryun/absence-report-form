@@ -8,7 +8,9 @@ import {
   pickShared, sameContent, sealSignature, signatureId, toBase64Url,
 } from '../src/sign-link.ts';
 import { loadSignature, saveSignature, signingConfigured, sweepExpired } from '../src/sign-server.ts';
-import { daysLeft, normalizeRequests, requestTitle, serializeRequests } from '../src/sign-requests.ts';
+import {
+  daysLeft, normalizeRequests, orderRequests, requestState, requestTitle, serializeRequests, signedRequestFor, waitingRequestFor,
+} from '../src/sign-requests.ts';
 import { LONG_REASON, sampleValues, signatureBase64 } from './helpers.mjs';
 
 const PAGE = 'https://example.test/absence-report-form/sign.html';
@@ -258,3 +260,41 @@ test('요청 이름: 번호·성명·기간', () => {
   assert.equal(requestTitle(pickShared(sampleValues({ endDate: '2026-12-07' }))), '15번 홍길동 · 12/7');
   assert.equal(requestTitle(pickShared(sampleValues({ number: '', studentName: '', startDate: '', endDate: '' }))), '(이름 없음)');
 });
+
+test('요청 찾기: 같은 내용으로 받은 서명과 기다리는 요청 — 학교 이름·보호자 성명은 달라도 같은 내용이다', () => {
+  const now = Date.parse('2026-12-08T05:00:00.000Z');
+  let serial = 0;
+  const make = (overrides, { age = 0, signedAt = '', rejected = false } = {}) => {
+    serial += 1;
+    const report = pickShared(sampleValues(overrides));
+    return {
+      id: `id-${serial}`, secret: 's', payload: encodeReport(report), report, createdAt: now - age, rejected,
+      signature: signedAt ? { name: '홍판서', png: `png-${serial}`, signedAt, content: 'c' } : null,
+    };
+  };
+  const first = make({}, { age: 3 * DAY, signedAt: '2026-12-05T01:00:00.000Z' });
+  const second = make({ guardianName: '' }, { age: 2 * DAY, signedAt: '2026-12-07T01:00:00.000Z' });
+  const waiting = make({ schoolName: '다른고등학교' }, { age: DAY });
+  const older = make({}, { age: 4 * DAY });
+  const other = make({ studentName: '김철수', number: '7' }, { age: 5 * DAY, signedAt: '2026-12-04T01:00:00.000Z' });
+  const bad = make({ studentName: '이영희', number: '9' }, { rejected: true });
+  const list = [older, other, first, waiting, bad, second];
+  const report = pickShared(sampleValues({ guardianName: '아무개' }));
+
+  assert.deepEqual(list.map(requestState), ['waiting', 'signed', 'signed', 'waiting', 'rejected', 'signed']);
+  // 받은 서명: 가장 최근에 받은 것. 지금 들어 있는 서명의 요청이 있으면 그것을 그대로 둔다.
+  assert.equal(signedRequestFor(list, report), second);
+  assert.equal(signedRequestFor(list, report, first.signature.png), first);
+  assert.equal(signedRequestFor(list, report, 'no-such-png'), second);
+  assert.equal(signedRequestFor(list, pickShared(sampleValues({ reason: '독감' }))), undefined, '내용이 다르면 서명이 없다');
+  assert.equal(signedRequestFor(list, pickShared(sampleValues({ studentName: '이영희', number: '9' }))), undefined, '쓸 수 없는 요청은 서명이 아니다');
+  // 기다리는 요청: 가장 최근에 보낸 것
+  assert.equal(waitingRequestFor(list, report), waiting);
+  assert.equal(waitingRequestFor(list, pickShared(sampleValues({ studentName: '김철수', number: '7' }))), undefined);
+  // 늘어놓기: 지금 보는 신고서의 것(완료 → 대기), 그다음 완료(최근 서명부터) → 쓸 수 없는 것 → 대기
+  const current = (request) => request.report.studentName === '홍길동';
+  assert.deepEqual(orderRequests(list, current), [second, first, waiting, older, other, bad]);
+  assert.deepEqual(orderRequests(list, () => false), [second, first, other, bad, waiting, older]);
+  assert.deepEqual(list, [older, other, first, waiting, bad, second], '원래 목록의 순서는 건드리지 않는다');
+});
+
