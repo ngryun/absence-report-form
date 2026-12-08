@@ -8,6 +8,8 @@
  * 이 파일은 브라우저 API 를 쓰지 않는다 — 테스트(Node)에서 그대로 돌린다.
  */
 
+import { decodeBase64, pngSize } from './png.ts';
+
 export type Timing = '' | 'before' | 'after';
 export type Disposal = '' | 'return' | 'shred';
 export type AbsenceType = '' | 'illness' | 'unexcused' | 'other' | 'excused';
@@ -37,6 +39,8 @@ export interface AbsenceValues {
   submitDate: string;
   guardianName: string;
   schoolName: string;
+  /** 보호자 손서명 그림 (PNG 를 base64 로 적은 글자). 비면 서명 없음 — 「(인)」 자리에 그림으로 얹는다. */
+  guardianSign: string;
   /** 담임교사 확인서 */
   absenceType: AbsenceType;
   teacherEvidence: string[];
@@ -64,7 +68,7 @@ export function emptyValues(): AbsenceValues {
     reason: '',
     evidenceDoctor: false, evidencePharmacy: false, evidenceOther: '',
     disposal: '',
-    submitDate: '', guardianName: '', schoolName: '',
+    submitDate: '', guardianName: '', schoolName: '', guardianSign: '',
     absenceType: '',
     teacherEvidence: [], teacherEvidenceOther: '',
     confirmMethod: '', confirmOther: '', confirmDate: '', confirmHour: '', confirmPerson: '',
@@ -101,6 +105,10 @@ export const FIELD_LABELS: Record<string, string> = {
   teacher: '학급 담임 성명',
 };
 
+/** 양식의 칸은 아니지만 화면에 이름을 보여 줄 것들 */
+const OTHER_LABELS: Record<string, string> = { guardianSign: '보호자 서명 그림' };
+export const fieldLabel = (key: string): string => FIELD_LABELS[key] ?? OTHER_LABELS[key] ?? key;
+
 /** preview: 미리보기 엔진이 읽을 줄 정보까지 적는다 · file: 한글에서 열 파일 (넘치는 문단의 줄 정보는 한글이 계산) */
 export type FillMode = 'preview' | 'file';
 
@@ -113,6 +121,14 @@ export interface FillResult {
   shrunk: FieldNote[];
   /** 글자를 줄여도 줄이 넘쳐 칸(표)이 늘어나는 곳 — 양식이 한 쪽에 꽉 차 있어 다음 쪽으로 밀릴 수 있다 */
   overflow: FieldNote[];
+  /** 본문에 넣은 그림(보호자 서명) — HWPX 의 BinData/ 와 목록(content.hpf)에 함께 실어야 한다 */
+  images: FillImage[];
+}
+
+export interface FillImage {
+  /** 본문이 가리키는 이름 (image1 …) — 파일은 BinData/<id>.png */
+  id: string;
+  data: Uint8Array;
 }
 
 /** 몇 번째 신고서(0부터)의 어느 칸(FIELD_LABELS 의 키)인지 */
@@ -408,6 +424,12 @@ interface FillContext {
   overflow: Set<string>;
   /** 지금 채우는 문단이 든 표 칸의 남는 높이 */
   budget: CellBudget;
+  /** 바깥 표 첫 칸의 글 영역이 종이에서 시작하는 자리 (서명 그림을 종이 기준으로 놓는 데 쓴다) */
+  origin: PaperOrigin | null;
+  /** 문서 전체에 넣은 그림 (여러 장이 번호를 나눠 쓴다) */
+  images: FillImage[];
+  /** 이 신고서의 바깥 표 뒤에 덧붙일 그림 XML */
+  picture: string;
 }
 
 /** 넷째 값(fit)이 참이면 사용자가 적은 글 — 줄이 넘칠 때 크기를 줄일 수 있다. */
@@ -586,7 +608,8 @@ function fillPara(para: Para, ctx: FillContext): void {
   // 보호자(법정대리인)                (인)
   if ((m = /보호자\(법정대리인\)(\s+)\(인\)/d.exec(text))) {
     hit(ctx, para, 'guardian');
-    const filled = blankFill(m, 1, cleanInput(v.guardianName), 'center', 1);
+    // 서명 그림은 「(인)」 위에 얹는다 — 이름이 그림에 가리지 않게 왼쪽으로 붙인다.
+    const filled = blankFill(m, 1, cleanInput(v.guardianName), v.guardianSign ? 'left' : 'center', 1);
     editGroups(para, m, [[1, filled, undefined, true]]);
     if (filled) trimLeading(para, displayWidth(filled) - m[1].length);
     return;
@@ -698,6 +721,7 @@ function fillBody(bodyXml: string, ctx: FillContext): string {
     const parsed = parsePara(xml);
     if (!parsed) return xml;
     fillPara(parsed.para, ctx);
+    if (parsed.para.field === 'guardian' && ctx.values.guardianSign) ctx.picture = signaturePicture(parsed, ctx);
     if (!parsed.para.changed) return xml;
     // 줄 정보를 먼저 만든다 — 줄이 넘치면 여기서 글자 크기(글자모양)가 바뀐다.
     const lineseg = linesegXml(parsed, ctx);
@@ -712,6 +736,68 @@ function fillBody(bodyXml: string, ctx: FillContext): string {
     ctx.budget = { left: 0 };
     return fillOne(xml);
   });
+}
+
+// ---------------------------------------------------------------------------
+// 보호자 서명 그림
+
+/** 바깥 표 첫 칸의 글 영역 왼쪽 위 모서리 — 종이 왼쪽 위에서 잰 거리 (HWPUNIT). */
+interface PaperOrigin { left: number; top: number }
+
+/**
+ * 종이 여백과 바깥 표의 여백으로 글 영역의 시작 자리를 구한다. 이 양식은 쪽 전체가 표 하나이고,
+ * 보호자 줄은 그 표의 첫 칸에 바로 놓여 있어 「이 자리 + 줄 위치(lineseg)」가 종이에서의 자리다.
+ */
+function paperOrigin(sectionXml: string): PaperOrigin | null {
+  const page = /<hp:pagePr [^>]*><hp:margin header="(\d+)" footer="\d+" gutter="\d+" left="(\d+)" right="\d+" top="(\d+)"/.exec(sectionXml);
+  const table = /<hp:tbl [^>]*>(?:(?!<hp:tr>)[\s\S])*?<hp:outMargin left="\d+" right="\d+" top="(\d+)" bottom="\d+"\/><hp:inMargin left="(\d+)" right="\d+" top="(\d+)"/.exec(sectionXml);
+  if (!page || !table) return null;
+  return {
+    left: Number(page[2]) + Number(table[2]),
+    top: Number(page[3]) + Number(page[1]) + Number(table[1]) + Number(table[3]),
+  };
+}
+
+/** 서명 그림이 들어갈 상자 (약 24.7 × 8.5mm) — 이 안에 비율을 지켜 넣는다. 줄 오른쪽 끝에 맞추면 「(인)」을 덮는다. */
+const SIGN_BOX = { width: 7000, height: 2400 };
+const SIGN_RIGHT_GAP = 150;
+/** 그림 한 화소 = 75 HWPUNIT (96dpi) */
+const PX = 75;
+
+/**
+ * 보호자 줄 오른쪽(「(인)」 자리)에 얹을 서명 그림의 XML 을 만든다. 넣지 못하면 빈 글자.
+ *
+ * 그림은 줄 높이를 건드리지 않게 「글 앞으로」 띄워, 바깥 표와 같은 문단에 종이 기준 위치로 놓는다
+ * (미리보기 엔진이 표 칸 안의 뜬 그림을 내보낼 때 쓰는 모양과 같다).
+ */
+function signaturePicture(parsed: ParsedPara, ctx: FillContext): string {
+  const line = LINESEG_RE.exec(parsed.lineseg);
+  const data = decodeBase64(ctx.values.guardianSign);
+  const natural = data && pngSize(data);
+  if (!line || !ctx.origin || !data || !natural) return '';
+  const [, vertpos, vertsize, , , , horzpos, horzsize] = line;
+  const ratio = Math.min(SIGN_BOX.width / natural.width, SIGN_BOX.height / natural.height);
+  const width = Math.max(1, Math.round(natural.width * ratio));
+  const height = Math.max(1, Math.round(natural.height * ratio));
+  const x = ctx.origin.left + Number(horzpos) + Number(horzsize) - SIGN_RIGHT_GAP - width;
+  const y = Math.max(0, ctx.origin.top + Number(vertpos) + Math.round((Number(vertsize) - height) / 2));
+  const n = ctx.images.length + 1;
+  const id = `image${n}`;
+  ctx.images.push({ id, data });
+  // 한글이 그림을 저장하는 순서 그대로 적는다 (orgSz = 원본 크기, curSz = 보이는 크기, 그 비율이 scaMatrix).
+  const nw = natural.width * PX;
+  const nh = natural.height * PX;
+  const scale = (shown: number, original: number): string => (shown / original).toFixed(6);
+  return `<hp:pic id="${1900000000 + n}" zOrder="${10 + n}" numberingType="PICTURE" textWrap="IN_FRONT_OF_TEXT" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="${900000000 + n}" reverse="0">`
+    + `<hp:offset x="0" y="0"/><hp:orgSz width="${nw}" height="${nh}"/><hp:curSz width="${width}" height="${height}"/>`
+    + `<hp:flip horizontal="0" vertical="0"/><hp:rotationInfo angle="0" centerX="${Math.round(width / 2)}" centerY="${Math.round(height / 2)}" rotateimage="0"/>`
+    + `<hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="${scale(width, nw)}" e2="0" e3="0" e4="0" e5="${scale(height, nh)}" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo>`
+    + `<hc:img binaryItemIDRef="${id}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/>`
+    + `<hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="${nw}" y="0"/><hc:pt2 x="${nw}" y="${nh}"/><hc:pt3 x="0" y="${nh}"/></hp:imgRect>`
+    + `<hp:imgClip left="0" right="${nw}" top="0" bottom="${nh}"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="${nw}" dimheight="${nh}"/><hp:effects/>`
+    + `<hp:sz width="${width}" widthRelTo="ABSOLUTE" height="${height}" heightRelTo="ABSOLUTE" protect="0"/>`
+    + `<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="0" allowOverlap="1" holdAnchorAndSO="0" vertRelTo="PAPER" horzRelTo="PAPER" vertAlign="TOP" horzAlign="LEFT" vertOffset="${y}" horzOffset="${x}"/>`
+    + '<hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:shapeComment>보호자 서명</hp:shapeComment></hp:pic>';
 }
 
 // ---------------------------------------------------------------------------
@@ -875,11 +961,24 @@ export function fillAbsenceReport(
   const shrunk: FieldNote[] = [];
   const overflow: FieldNote[] = [];
   const list = records.length > 0 ? records : [emptyValues()];
+  const origin = paperOrigin(sectionXml);
+  const images: FillImage[] = [];
+  let unplacedSign = false;
   const pages = list.map((values, index) => {
-    const ctx: FillContext = { values, mode, styles, found, dateLines: 0, shrunk: new Set(), overflow: new Set(), budget: { left: 0 } };
-    const filled = fillBody(body, ctx);
+    const ctx: FillContext = {
+      values, mode, styles, found, dateLines: 0, shrunk: new Set(), overflow: new Set(), budget: { left: 0 }, origin, images, picture: '',
+    };
+    let filled = fillBody(body, ctx);
     for (const field of ctx.shrunk) shrunk.push({ record: index, field });
     for (const field of ctx.overflow) overflow.push({ record: index, field });
+    // 서명 그림은 바깥 표 바로 뒤(같은 문단)에 둔다.
+    const tableEnd = filled.lastIndexOf('</hp:tbl>');
+    if (ctx.picture && tableEnd >= 0) {
+      const at = tableEnd + '</hp:tbl>'.length;
+      filled = filled.slice(0, at) + ctx.picture + filled.slice(at);
+    } else if (values.guardianSign) {
+      unplacedSign = true;
+    }
     if (index === 0) return filled;
     // 둘째 장부터: 구역 설정은 빼고, 쪽을 나누고, 표 id 가 겹치지 않게 한다.
     return filled
@@ -890,9 +989,10 @@ export function fillAbsenceReport(
   return {
     sectionXml: `${head}${pages.join('')}${tail}`,
     headerXml: styles.headerXml,
-    missing: Object.keys(FIELD_LABELS).filter((key) => !found.has(key)),
+    missing: [...Object.keys(FIELD_LABELS).filter((key) => !found.has(key)), ...(unplacedSign ? ['guardianSign'] : [])],
     shrunk,
     overflow,
+    images,
   };
 }
 

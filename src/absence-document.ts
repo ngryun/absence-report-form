@@ -11,6 +11,7 @@ const SECTION_PATH = 'Contents/section0.xml';
 const HEADER_PATH = 'Contents/header.xml';
 const PREVIEW_TEXT_PATH = 'Preview/PrvText.txt';
 const PREVIEW_IMAGE_PATH = 'Preview/PrvImage.png';
+const MANIFEST_PATH = 'Contents/content.hpf';
 
 export interface AbsenceTemplate {
   entries: ZipEntry[];
@@ -61,8 +62,13 @@ export function buildHwpx(template: AbsenceTemplate, records: AbsenceValues[], o
     else if (entry.name === PREVIEW_IMAGE_PATH) {
       if (options.previewPng) entries.push({ ...entry, data: options.previewPng });
       else if (options.previewPng === undefined) entries.push(entry);
+    } else if (entry.name === MANIFEST_PATH && filled.images.length > 0) {
+      // 넣은 그림을 꾸러미 목록에 올린다 — 본문은 이 이름(image1 …)으로 그림을 찾는다.
+      const items = filled.images.map((image) => `<opf:item id="${image.id}" href="BinData/${image.id}.png" media-type="image/png" isEmbeded="1"/>`).join('');
+      entries.push({ ...entry, data: textToBytes(bytesToText(entry.data).replace('</opf:manifest>', `${items}</opf:manifest>`)) });
     } else entries.push(entry);
   }
+  for (const image of filled.images) entries.push({ name: `BinData/${image.id}.png`, data: image.data, stored: true });
   return {
     bytes: writeZip(entries, { compress: mode === 'file' }),
     missing: filled.missing,

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  FIELD_LABELS, displayWidth, emptyValues, fillAbsenceReport, fitBlank, sectionPlainText, splitDate, templateSchoolName,
+  FIELD_LABELS, displayWidth, emptyValues, fieldLabel, fillAbsenceReport, fitBlank, sectionPlainText, splitDate, templateSchoolName,
 } from '../src/absence-fill.ts';
-import { LONG_REASON, sampleValues, template } from './helpers.mjs';
+import { pngSize } from '../src/png.ts';
+import { LONG_REASON, sampleValues, signatureBase64, signaturePng, template } from './helpers.mjs';
 
 const fill = (values, mode = 'file') => fillAbsenceReport(template.sectionXml, template.headerXml, [].concat(values), mode);
 const lines = (values, mode) => sectionPlainText(fill(values, mode).sectionXml).split('\n');
@@ -238,6 +239,81 @@ test('여러 장: 한 장씩 쪽을 나누고 구역 설정은 첫 장에만 둔
   for (const name of ['홍길동', '김철수', '이영희']) assert.ok(text.includes(`성   명  ${name}`), name);
   const ids = [...result.sectionXml.matchAll(/<hp:tbl id="(\d+)"/g)].map((m) => m[1]);
   assert.equal(new Set(ids).size, ids.length, '표 id 가 겹치지 않는다');
+  assert.deepEqual(result.missing, []);
+});
+
+test('PNG 크기를 읽는다 — PNG 가 아니면 null', () => {
+  assert.deepEqual(pngSize(signaturePng(300, 120)), { width: 300, height: 120 });
+  assert.equal(pngSize(new Uint8Array(40)), null);
+  assert.equal(pngSize(new TextEncoder().encode('<svg onload="alert(1)"></svg>'.padEnd(40))), null);
+});
+
+const pictures = (xml) => [...xml.matchAll(/<hp:pic [\s\S]*?<\/hp:pic>/g)].map((m) => m[0]);
+const attr = (xml, name) => Number(new RegExp(` ${name}="(-?\\d+)"`).exec(xml)[1]);
+
+test('보호자 서명 그림: 「(인)」 자리에 줄 높이를 건드리지 않는 뜬 그림으로 얹는다', () => {
+  const plain = fill(sampleValues());
+  assert.deepEqual(plain.images, []);
+  assert.equal(pictures(plain.sectionXml).length, 0);
+
+  const signed = fill(sampleValues({ guardianSign: signatureBase64(300, 120) }));
+  assert.deepEqual(signed.missing, []);
+  assert.equal(signed.images.length, 1);
+  assert.equal(signed.images[0].id, 'image1');
+  assert.deepEqual(pngSize(signed.images[0].data), { width: 300, height: 120 });
+  const [picture] = pictures(signed.sectionXml);
+  assert.ok(picture.includes('binaryItemIDRef="image1"'));
+  assert.ok(picture.includes('textWrap="IN_FRONT_OF_TEXT"') && picture.includes('treatAsChar="0"') && picture.includes('vertRelTo="PAPER"'));
+  // 바깥 표 바로 뒤, 같은 문단 안에 둔다 (표 안에 넣으면 줄이 늘어나 다음 쪽으로 밀린다)
+  assert.ok(signed.sectionXml.includes('</hp:tbl><hp:pic '));
+  assert.equal(signed.sectionXml.lastIndexOf('</hp:tbl>') < signed.sectionXml.indexOf('<hp:pic '), true);
+  // 상자(7000 × 2400) 안에 비율을 지켜 넣고, 보호자 줄(종이 위에서 47760, 높이 1100)의 세로 가운데 · 줄 오른쪽 끝에 맞춘다
+  const size = /<hp:sz width="(\d+)" widthRelTo="ABSOLUTE" height="(\d+)"/.exec(picture);
+  assert.deepEqual([Number(size[1]), Number(size[2])], [6000, 2400]);
+  assert.equal(attr(picture, 'vertOffset'), 47760 + (1100 - 2400) / 2);
+  assert.equal(attr(picture, 'horzOffset') + 6000, 7596 + 43452 - 150);
+  // 이름은 그림에 가리지 않게 빈칸 왼쪽에 붙고, 줄 폭은 그대로다
+  const line = lineWith(sectionPlainText(signed.sectionXml).split('\n'), '보호자');
+  assert.ok(line.includes('보호자(법정대리인) 홍판서 '), line);
+  assert.equal(displayWidth(line), displayWidth(lineWith(templateLines, '보호자')));
+  // 서명 말고는 서명 없는 것과 같다 — 다른 칸을 건드리지 않는다
+  const sameButSign = (xml) => xml.replace(/<hp:pic [\s\S]*?<\/hp:pic>/g, '').split('\n').join('');
+  assert.equal(sectionPlainText(sameButSign(signed.sectionXml)).replace(line, ''), sectionPlainText(plain.sectionXml).replace(lineWith(sectionPlainText(plain.sectionXml).split('\n'), '보호자'), ''));
+});
+
+test('보호자 서명 그림: 가로로 긴 서명은 폭에, 세로로 긴 서명은 높이에 맞춘다', () => {
+  const sizeOf = (width, height) => {
+    const [picture] = pictures(fill(sampleValues({ guardianSign: signatureBase64(width, height) })).sectionXml);
+    const size = /<hp:sz width="(\d+)" widthRelTo="ABSOLUTE" height="(\d+)"/.exec(picture);
+    return [Number(size[1]), Number(size[2])];
+  };
+  assert.deepEqual(sizeOf(600, 100), [7000, 1167]);
+  assert.deepEqual(sizeOf(100, 200), [1200, 2400]);
+});
+
+test('보호자 서명 그림: 그림이 아닌 값은 넣지 않고 알린다', () => {
+  for (const bad of ['서명', 'AAAA', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>').toString('base64')]) {
+    const result = fill(sampleValues({ guardianSign: bad }));
+    assert.equal(pictures(result.sectionXml).length, 0);
+    assert.deepEqual(result.images, []);
+    assert.deepEqual(result.missing, ['guardianSign']);
+    assert.equal(fieldLabel('guardianSign'), '보호자 서명 그림');
+  }
+});
+
+test('보호자 서명 그림: 여러 장이면 장마다 제 그림을 가리킨다', () => {
+  const result = fill([
+    sampleValues({ guardianSign: signatureBase64(300, 120) }),
+    sampleValues({ number: '16', studentName: '김철수' }),
+    sampleValues({ number: '17', studentName: '이영희', guardianSign: signatureBase64(200, 100) }),
+  ]);
+  const found = pictures(result.sectionXml);
+  assert.deepEqual(result.images.map((image) => image.id), ['image1', 'image2']);
+  assert.deepEqual(found.map((xml) => /binaryItemIDRef="(\w+)"/.exec(xml)[1]), ['image1', 'image2']);
+  assert.equal(new Set(found.map((xml) => attr(xml, 'id'))).size, 2);
+  assert.equal(new Set(found.map((xml) => attr(xml, 'instid'))).size, 2);
+  // 세 번째 장의 그림은 세 번째 장(두 번째 쪽 나눔 뒤)에 있다
+  assert.ok(result.sectionXml.indexOf(found[1]) > result.sectionXml.lastIndexOf('pageBreak="1"'));
   assert.deepEqual(result.missing, []);
 });
 

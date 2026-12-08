@@ -11,9 +11,11 @@ import { mountPreview, redrawPreview } from './preview';
 import { preloadFonts, registerFontFaces } from './fonts';
 import { printPdf, renderFirstPagePng, type PdfSaveResult } from './print-pdf';
 import { buildHwpx, openTemplate, type AbsenceTemplate } from './absence-document.ts';
-import { DEFAULT_MARK, FIELD_LABELS, emptyValues, type AbsenceValues } from './absence-fill.ts';
+import { DEFAULT_MARK, emptyValues, fieldLabel, type AbsenceValues } from './absence-fill.ts';
 import { countSchoolDays, describeDayCount, shiftDate, shortDate, todayValue } from './date-utils.ts';
 import { findByName, findByNumber, parseRoster, type Student } from './roster.ts';
+import { setupSignPanel, type SignPanel } from './sign-panel.ts';
+import type { SharedReport, SignedRecord } from './sign-link.ts';
 
 // ---------------------------------------------------------------------------
 // 화면 요소
@@ -41,6 +43,8 @@ const TEXT_FIELDS = [
   'grade', 'classNo', 'number', 'studentName', 'startDate', 'endDate', 'days', 'reason', 'evidenceOther',
   'submitDate', 'guardianName', 'schoolName', 'teacherEvidenceOther', 'confirmOther', 'confirmDate',
   'confirmHour', 'confirmPerson', 'issueDate', 'issuer', 'teacherDate', 'teacherName',
+  // 받은 보호자 서명 그림 — 화면에 보이지 않는 칸에 둔다 (sign-panel.ts 가 넣고 뺀다).
+  'guardianSign',
 ] as const;
 const RADIO_FIELDS = ['timing', 'disposal', 'absenceType', 'confirmMethod', 'mark'] as const;
 const CHECK_FIELDS = ['evidenceDoctor', 'evidencePharmacy'] as const;
@@ -48,7 +52,7 @@ const CHECK_FIELDS = ['evidenceDoctor', 'evidencePharmacy'] as const;
 /** 「새로 작성」해도 남기는 칸 — 학급·학교는 한 번 적으면 계속 쓴다. */
 const STICKY_FIELDS: ReadonlyArray<keyof AbsenceValues> = ['grade', 'classNo', 'schoolName', 'teacherName', 'mark'];
 /** 「담고 다음 학생」에서 비우는 칸 — 나머지(기간·사유·확인 내용)는 같은 날 결석한 다음 학생에게 그대로 쓴다. */
-const STUDENT_FIELDS: ReadonlyArray<keyof AbsenceValues> = ['number', 'studentName', 'guardianName'];
+const STUDENT_FIELDS: ReadonlyArray<keyof AbsenceValues> = ['number', 'studentName', 'guardianName', 'guardianSign'];
 
 function input(name: string): HTMLInputElement {
   return formEl.elements.namedItem(name) as HTMLInputElement;
@@ -502,14 +506,14 @@ function loadIntoPreview(records: AbsenceValues[]): void {
   wasm.loadDocument(bytes, 'absence-report.hwpx');
   if (missing.length > 0 && !warnedMissing) {
     warnedMissing = true;
-    const labels = missing.map((key) => FIELD_LABELS[key] ?? key).join(', ');
+    const labels = missing.map(fieldLabel).join(', ');
     console.warn('[absence-form] 양식에서 찾지 못한 칸:', labels);
     setStatus(`양식에서 찾지 못해 채우지 못하는 칸이 있습니다: ${labels}`, true);
   }
   // 양식이 한 쪽에 꽉 차 있어 줄이 하나만 늘어도 표가 다음 쪽으로 밀린다. 길면 글자를 줄여 칸에 맞추고(shrunk),
   // 그래도 넘치면(overflow) 알린다 — 미리보기 엔진은 표가 늘어나는 것을 쪽 수로 알려 주지 않을 때가 있어 직접 센다.
   const describe = (notes: typeof overflow): string => [...new Set(notes.map(({ record, field }) =>
-    `${records.length > 1 ? `${record + 1}번째 장 ` : ''}「${FIELD_LABELS[field] ?? field}」`))].join(', ');
+    `${records.length > 1 ? `${record + 1}번째 장 ` : ''}「${fieldLabel(field)}」`))].join(', ');
   const spilled = wasm.pageCount > records.length;
   pageWarningEl.hidden = overflow.length === 0 && !spilled;
   pageWarningEl.classList.toggle('is-note', false);
@@ -559,6 +563,7 @@ function renderNow(): void {
 /** 폼이 바뀔 때마다: 딸린 칸을 맞추고, 저장하고, 미리보기를 다시 그린다. */
 function onFormChanged(): void {
   syncPeriod();
+  signPanel?.sync();
   syncConditionalFields();
   renderRoster();
   renderRecents();
@@ -566,6 +571,31 @@ function onFormChanged(): void {
   saveDraft();
   window.clearTimeout(renderTimer);
   renderTimer = window.setTimeout(renderNow, 120);
+}
+
+// ---------------------------------------------------------------------------
+// 보호자 서명 받기
+
+let signPanel: SignPanel | null = null;
+
+function setupSigning(): void {
+  signPanel = setupSignPanel({
+    values: readForm,
+    queue: () => queue,
+    setSign(png, name) {
+      input('guardianSign').value = png;
+      if (name !== undefined) input('guardianName').value = name;
+    },
+    loadSigned(report: SharedReport, signature: SignedRecord) {
+      const current = readForm();
+      // 학교 이름은 지금 설정을 따르고, 담임 확인 칸은 그대로 둔다.
+      writeForm({ ...current, ...report, schoolName: current.schoolName, guardianName: signature.name, guardianSign: signature.png });
+      daysManual = report.days !== String(countSchoolDays(report.startDate, report.endDate)?.days ?? '');
+      onFormChanged();
+    },
+    changed: onFormChanged,
+    status: setStatus,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -686,10 +716,11 @@ function setupActions(): void {
   });
 
   document.getElementById('btn-clear-all')?.addEventListener('click', () => {
-    if (!window.confirm('이 브라우저에 저장된 학생 명단, 입력값, 모아 둔 신고서, 최근 사유를 모두 지울까요?')) return;
+    if (!window.confirm('이 브라우저에 저장된 학생 명단, 입력값, 모아 둔 신고서, 최근 사유, 서명 요청과 받은 서명을 모두 지울까요?')) return;
     try {
       for (const key of [DRAFT_KEY, ROSTER_KEY, RECENT_KEY]) localStorage.removeItem(key);
     } catch { /* 저장소를 못 쓰면 지울 것도 없다 */ }
+    signPanel?.clearAll();
     queue = [];
     roster = [];
     recents = { reason: [], issuer: [] };
@@ -728,12 +759,14 @@ async function initialize(): Promise<void> {
   restoreDraft();
   setupPeriod();
   setupActions();
+  setupSigning();
   // 폼 어디든 값이 바뀌면 미리보기를 다시 그린다 (명단 글상자는 폼 값이 아니다).
   formEl.addEventListener('input', (event) => {
     if (event.target !== rosterTextEl) onFormChanged();
   });
   formEl.addEventListener('submit', (event) => event.preventDefault());
   syncPeriod();
+  signPanel?.sync();
   syncConditionalFields();
   renderRoster();
   renderRecents();

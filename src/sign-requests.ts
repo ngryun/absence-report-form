@@ -1,0 +1,86 @@
+/**
+ * 교사가 보낸 서명 요청 목록 — 이 브라우저에만 둔다.
+ *
+ * 링크의 비밀 값은 다시 만들 수 없으므로(서버에는 암호문뿐이다) 교사 쪽에서 기억해 두어야 서명을 꺼내 볼 수 있다.
+ * 서버의 서명이 30일 뒤 지워지는 것에 맞춰, 여기 목록도 만든 지 30일이 지나면 서명 그림과 함께 버린다.
+ *
+ * 이 파일은 DOM 을 쓰지 않는다 — 테스트(Node)에서 그대로 돌린다.
+ */
+import { decodeReport, type SharedReport, type SignedRecord } from './sign-link.ts';
+import { decodeBase64, pngSize } from './png.ts';
+
+export interface SignRequest {
+  /** 서버 문서 이름 */
+  id: string;
+  secret: string;
+  /** 링크에 실은 신고서 내용 글자 */
+  payload: string;
+  /** payload 를 푼 것 — 서명을 요청한 때의 신고서 내용 */
+  report: SharedReport;
+  /** 요청을 만든 때 (ms) */
+  createdAt: number;
+  /** 받은 서명. 아직이면 null */
+  signature: SignedRecord | null;
+  /**
+   * 서버에 서명이 올라왔지만 쓸 수 없다 — 풀리지 않거나, 그림이 아니거나, 링크의 내용을 바꿔서 한 서명이다.
+   * 한 링크에는 서명을 한 번만 올릴 수 있으므로, 새 링크로 다시 요청해야 한다.
+   */
+  rejected: boolean;
+}
+
+export const KEEP_DAYS = 30;
+const KEEP_MS = KEEP_DAYS * 86_400_000;
+const MAX_REQUESTS = 200;
+
+export const isExpired = (request: SignRequest, now: number): boolean => now - request.createdAt >= KEEP_MS;
+
+/** 요청이 지워지기까지 남은 날 (올림). */
+export const daysLeft = (request: SignRequest, now: number): number =>
+  Math.max(0, Math.ceil((request.createdAt + KEEP_MS - now) / 86_400_000));
+
+function normalizeSignature(raw: unknown): SignedRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { name, png, signedAt, content } = raw as Record<string, unknown>;
+  if (typeof name !== 'string' || typeof png !== 'string' || typeof signedAt !== 'string' || typeof content !== 'string') return null;
+  const image = decodeBase64(png);
+  return image && pngSize(image) ? { name, png, signedAt, content } : null;
+}
+
+/** 저장해 둔 목록을 읽는다 — 모양이 다른 것과 30일 지난 것은 버리고, 새것부터 늘어놓는다. */
+export function normalizeRequests(raw: unknown, now: number): SignRequest[] {
+  if (!Array.isArray(raw)) return [];
+  const list: SignRequest[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const { id, secret, payload, createdAt, signature, rejected } = item as Record<string, unknown>;
+    if (typeof id !== 'string' || typeof secret !== 'string' || typeof payload !== 'string') continue;
+    if (!/^[A-Za-z0-9_-]{43}$/.test(id) || !/^[A-Za-z0-9_-]{22}$/.test(secret) || seen.has(id)) continue;
+    if (typeof createdAt !== 'number' || !Number.isFinite(createdAt) || createdAt > now + 86_400_000) continue;
+    const report = decodeReport(payload);
+    if (!report) continue;
+    const request: SignRequest = { id, secret, payload, report, createdAt, signature: normalizeSignature(signature), rejected: rejected === true };
+    if (isExpired(request, now)) continue;
+    seen.add(id);
+    list.push(request);
+  }
+  return list.sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_REQUESTS);
+}
+
+/** 저장할 모양 — 풀어 둔 내용(report)은 payload 에서 다시 만들 수 있으니 뺀다. */
+export function serializeRequests(list: SignRequest[]): unknown[] {
+  return list.map(({ id, secret, payload, createdAt, signature, rejected }) => ({ id, secret, payload, createdAt, signature, rejected }));
+}
+
+/** "15번 홍길동 · 12/7~12/8" */
+export function requestTitle(report: SharedReport): string {
+  const who = [report.number && `${report.number}번`, report.studentName].filter(Boolean).join(' ') || '(이름 없음)';
+  const short = (value: string): string => {
+    const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(value);
+    return match ? `${Number(match[1])}/${Number(match[2])}` : '';
+  };
+  const from = short(report.startDate);
+  const to = short(report.endDate);
+  const period = from && to && from !== to ? `${from}~${to}` : from;
+  return period ? `${who} · ${period}` : who;
+}

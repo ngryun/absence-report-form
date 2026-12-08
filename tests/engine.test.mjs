@@ -9,7 +9,7 @@ import { initSync, HwpDocument } from '@rhwp/core';
 import { buildHwpx } from '../src/absence-document.ts';
 import { emptyValues } from '../src/absence-fill.ts';
 import { readZip } from '../src/hwpx-zip.ts';
-import { LONG_REASON, sampleValues, template, templateBytes } from './helpers.mjs';
+import { LONG_REASON, sampleValues, signatureBase64, signaturePng, template, templateBytes } from './helpers.mjs';
 
 initSync({ module: readFileSync(new URL('../node_modules/@rhwp/core/rhwp_bg.wasm', import.meta.url)) });
 // 엔진이 글자 폭을 물어볼 때 쓰는 함수 — 브라우저에서는 캔버스로 재고, 여기서는 고정폭(한글 1em, 영문 0.5em)으로 답한다.
@@ -63,6 +63,41 @@ for (const mode of ['preview', 'file']) {
     assert.equal(pages(buildHwpx(template, records, { mode }).bytes), 3);
   });
 }
+
+for (const mode of ['preview', 'file']) {
+  test(`보호자 서명을 넣어도 한 쪽이고, 엔진이 그림을 「(인)」 자리에 그린다 (${mode})`, () => {
+    const sign = signatureBase64(300, 120);
+    const records = [sampleValues({ guardianSign: sign }), sampleValues({ number: '16', studentName: '김철수' }), sampleValues({ number: '17', studentName: '이영희', guardianSign: sign })];
+    const built = buildHwpx(template, records, { mode });
+    assert.deepEqual(built.missing, []);
+    const doc = new HwpDocument(built.bytes);
+    try {
+      assert.equal(doc.pageCount(), 3);
+      const imagesOn = (page) => JSON.parse(doc.getPageControlLayout(page)).controls.filter((control) => control.type === 'image');
+      assert.deepEqual([0, 1, 2].map((page) => imagesOn(page).length), [1, 0, 1]);
+      for (const page of [0, 2]) {
+        const [image] = imagesOn(page);
+        const near = (actual, expected) => assert.ok(Math.abs(actual * 75 - expected) <= 40, `${Math.round(actual * 75)} ≠ ${expected}`);
+        near(image.w, 6000);
+        near(image.h, 2400);
+        near(image.x + image.w, 7596 + 43452 - 150); // 보호자 줄의 오른쪽 끝
+        near(image.y + image.h / 2, 47760 + 550); // 보호자 줄의 세로 가운데
+      }
+    } finally {
+      doc.free();
+    }
+  });
+}
+
+test('서명 그림은 BinData/ 에 싣고 꾸러미 목록(content.hpf)에 올린다', () => {
+  const plain = readZip(buildHwpx(template, [sampleValues()], { mode: 'file' }).bytes);
+  assert.equal(plain.some((entry) => entry.name.startsWith('BinData/')), false);
+  const entries = readZip(buildHwpx(template, [sampleValues({ guardianSign: signatureBase64(300, 120) })], { mode: 'file' }).bytes);
+  assert.equal(entries[0].name, 'mimetype');
+  assert.deepEqual(entries.find((entry) => entry.name === 'BinData/image1.png').data, signaturePng(300, 120));
+  const manifest = new TextDecoder().decode(entries.find((entry) => entry.name === 'Contents/content.hpf').data);
+  assert.ok(manifest.includes('<opf:item id="image1" href="BinData/image1.png" media-type="image/png" isEmbeded="1"/></opf:manifest>'));
+});
 
 test('파일용은 압축하고, 미리보기 그림을 바꾸거나 뺄 수 있다', () => {
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);

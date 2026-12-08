@@ -1,0 +1,25 @@
+name: Sweep expired signatures
+
+# 보관 기간(30일)이 지난 보호자 서명을 서명 보관소(Firestore)에서 지운다.
+# Firestore 의 자동 삭제(TTL)는 결제를 켠 프로젝트에서만 쓸 수 있어 이 작업이 대신한다. 비밀 키는 쓰지 않는다.
+on:
+  schedule:
+    - cron: '17 18 * * *' # 매일 03:17 (한국 시각)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Delete expired signatures
+        run: node --experimental-strip-types tools/sweep-signatures.mjs

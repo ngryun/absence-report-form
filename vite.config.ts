@@ -73,6 +73,12 @@ function decodePath(path: string): string {
 export default defineConfig({
   base: './',
   plugins: [fontAssets(), engineNotices()],
+  build: {
+    // 화면이 둘이다 — 교사용(index.html)과, 학부모가 휴대전화로 여는 확인·서명 화면(sign.html, 한글 엔진 없이 가볍게).
+    rollupOptions: {
+      input: { main: resolve(__dirname, 'index.html'), sign: resolve(__dirname, 'sign.html') },
+    },
+  },
   resolve: {
     alias: [
       { find: '@wasm/rhwp.js', replacement: rhwpCore },

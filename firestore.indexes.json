@@ -1,0 +1,15 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "signatures",
+      "fieldPath": "data",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "signatures",
+      "fieldPath": "iv",
+      "indexes": []
+    }
+  ]
+}
