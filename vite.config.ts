@@ -1,7 +1,7 @@
 import { defineConfig, normalizePath, type Plugin } from 'vite';
 import { createRequire } from 'node:module';
 import { basename, dirname, resolve } from 'node:path';
-import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
 const upstreamSrc = resolve(__dirname, 'src/upstream');
@@ -47,13 +47,32 @@ function fontAssets(): Plugin {
   };
 }
 
+/** 엔진(@rhwp/core) 안에 든 제3자 글꼴·코드의 라이선스 고지를 배포본의 licenses/rhwp/ 로 함께 내보낸다. */
+function engineNotices(): Plugin {
+  let buildOutDir = resolve(__dirname, 'dist');
+  return {
+    name: 'engine-notices',
+    apply: 'build',
+    configResolved(config) {
+      buildOutDir = resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const target = resolve(buildOutDir, 'licenses/rhwp');
+      mkdirSync(target, { recursive: true });
+      copyFileSync(resolve(rhwpCoreDir, 'LICENSE'), resolve(target, 'LICENSE'));
+      const notices = resolve(rhwpCoreDir, 'notices');
+      if (existsSync(notices)) cpSync(notices, resolve(target, 'notices'), { recursive: true });
+    },
+  };
+}
+
 function decodePath(path: string): string {
   try { return decodeURIComponent(path); } catch { return ''; }
 }
 
 export default defineConfig({
   base: './',
-  plugins: [fontAssets()],
+  plugins: [fontAssets(), engineNotices()],
   resolve: {
     alias: [
       { find: '@wasm/rhwp.js', replacement: rhwpCore },

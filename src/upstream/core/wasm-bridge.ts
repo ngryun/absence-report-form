@@ -743,9 +743,9 @@ export class WasmBridge {
   insertPicture(sec: number, paraIdx: number, charOffset: number,
                 imageData: Uint8Array, width: number, height: number,
                 naturalWidthPx: number, naturalHeightPx: number,
-                extension: string, description: string = ''): { ok: boolean; paraIdx: number; controlIdx: number } {
+                extension: string, description: string = '', cellPathJson: string = '[]'): { ok: boolean; paraIdx: number; controlIdx: number } {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
-    return JSON.parse(this.doc.insertPicture(sec, paraIdx, charOffset, imageData, width, height, naturalWidthPx, naturalHeightPx, extension, description));
+    return JSON.parse(this.doc.insertPicture(sec, paraIdx, charOffset, cellPathJson, imageData, width, height, naturalWidthPx, naturalHeightPx, extension, description));
   }
 
   // ── 그림 속성 API ─────────────────────────────────────
@@ -1042,24 +1042,24 @@ export class WasmBridge {
     return this.doc.getClipboardText();
   }
 
-  copyControl(sec: number, para: number, ci: number): string {
+  copyControl(sec: number, para: number, ci: number, cellPathJson: string = '[]'): string {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
-    return this.doc.copyControl(sec, para, ci);
+    return this.doc.copyControl(sec, para, cellPathJson, ci);
   }
 
-  exportControlHtml(sec: number, para: number, ci: number): string {
+  exportControlHtml(sec: number, para: number, ci: number, cellPathJson: string = '[]'): string {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
-    return this.doc.exportControlHtml(sec, para, ci);
+    return this.doc.exportControlHtml(sec, para, cellPathJson, ci);
   }
 
-  getControlImageData(sec: number, para: number, ci: number): Uint8Array {
+  getControlImageData(sec: number, para: number, ci: number, cellPathJson: string = '[]'): Uint8Array {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
-    return this.doc.getControlImageData(sec, para, ci);
+    return this.doc.getControlImageData(sec, para, cellPathJson, ci);
   }
 
-  getControlImageMime(sec: number, para: number, ci: number): string {
+  getControlImageMime(sec: number, para: number, ci: number, cellPathJson: string = '[]'): string {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
-    return this.doc.getControlImageMime(sec, para, ci);
+    return this.doc.getControlImageMime(sec, para, cellPathJson, ci);
   }
 
   clipboardHasControl(): boolean {

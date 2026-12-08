@@ -29,6 +29,28 @@ test('양식 원본은 한 쪽이다', () => {
   assert.equal(pages(templateBytes), 1);
 });
 
+/**
+ * 미리보기·웹 인쇄가 한글과 같은 자리에 그려지는지 본다 — 엔진이 그린 표의 높이를,
+ * 양식에 한글이 적어 둔 줄 위치(lineseg)로 계산한 값과 견준다.
+ * (@rhwp/core 0.8 까지는 표의 바깥 여백과 큰 칸의 세로 가운데 맞춤을 빼먹어,
+ *  아래쪽 「담임교사 확인서」가 한글보다 7~9mm 위로 붙어 그려졌다. 0.9 부터 맞는다.)
+ */
+test('엔진이 표를 한글과 같은 높이에 그린다', () => {
+  const doc = new HwpDocument(templateBytes);
+  try {
+    const [outer, approval, main, teacherBox] = JSON.parse(doc.getPageControlLayout(0)).controls;
+    const fromTop = (control) => Math.round((control.y - outer.y) * 75); // px(96dpi) → HWPUNIT
+    const near = (actual, expected) => assert.ok(Math.abs(actual - expected) <= 40, `${actual} ≠ ${expected} (0.5mm 넘게 어긋남)`);
+    // 위 칸: 칸 여백 141 + 표가 든 줄의 위치 + 표 바깥 여백 283
+    near(fromTop(approval), 141 + 5280 + 283);
+    near(fromTop(main), 141 + 17168 + 283);
+    // 아래 칸: 위 칸 높이(내용 45794 + 여백 282) + 칸 여백 141 + 세로 가운데 맞춤 (27569 − 282 − 23012) / 2 + 줄 위치 4892 + 283
+    near(fromTop(teacherBox), 46076 + 141 + 2137 + 4892 + 283);
+  } finally {
+    doc.free();
+  }
+});
+
 for (const mode of ['preview', 'file']) {
   test(`채운 신고서도 한 쪽이다 (${mode})`, () => {
     assert.equal(pages(buildHwpx(template, [emptyValues()], { mode }).bytes), 1);
