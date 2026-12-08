@@ -263,7 +263,18 @@ test('인흥초: [ ] 칸에 표시하고, 확인방법은 고른 줄에만 적�
   assert.match(out[phone + 2], /^12\s*월\s+7\s*일\s+9\s*시$/);
   assert.equal(out[phone + 4], '어머니');
   assert.match(lineWith(id, values, '발행기관'), /^2026\s*년\s+12\s*월\s+7\s*일\s+발행기관 :\s+속초의료원$/);
-  assert.match(lineWith(id, values, '학급담임'), /^학급담임\s+김철수$/);
+  // 담임 이름은 「학급담임」 이름표 옆이 아니라, 아랫줄에 따로 있는 「(서명 또는 인)」 바로 앞에 적는다.
+  assert.equal(lineWith(id, values, '학급담임'), '학급담임', '이름표 줄은 그대로');
+  assert.equal(lineWith(id, values, '서명 또는 인'), '김철수   (서명 또는 인)');
+  // 이름은 이름표와 같은 10pt 로 — 9pt 이던 그 줄의 높이도 10pt 로 적어 둔다 (미리보기 · 파일 모두).
+  for (const mode of ['preview', 'file']) {
+    const xml = fillAbsenceReport(templates.get(id).sectionXml, templates.get(id).headerXml, [values], mode).sectionXml;
+    const signLine = xml.slice(xml.lastIndexOf('<hp:p ', xml.indexOf('(서명 또는 인)')), xml.indexOf('</hp:p>', xml.indexOf('(서명 또는 인)')));
+    assert.match(signLine, /<hp:t>김철수   <\/hp:t>/, mode);
+    assert.match(signLine, /vertpos="1000" vertsize="1000" textheight="1000" baseline="850" spacing="0"/, mode);
+  }
+  // 이름을 적지 않으면 그 줄은 양식 그대로다.
+  assert.equal(lineWith(id, sample(id, { teacherName: '' }), '서명 또는 인'), '(서명 또는 인)');
   // 학생 성명 칸이 아닌 담임 확인서의 「성명」 이름표는 건드리지 않는다.
   assert.equal(out.filter((line) => line === '성명').length, 2);
 

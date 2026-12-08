@@ -544,6 +544,8 @@ interface FillContext {
   confirmRow: '' | 'visit' | 'phone' | 'other';
   /** 칸의 모양으로 정한 이 문단의 쓰임 — 빈 문단은 글자로 알아볼 수 없다 */
   role: string;
+  /** 그 쓰임을 정해 준 이름표의 글자모양 (없으면 빈 글자) — 이름표 아랫줄에 적는 글은 이름표의 크기를 따른다 */
+  rolePr: string;
   /** 이 신고서에서 지금까지 지나온 가장 안쪽 문단의 수 (자리의 주소를 찾는 데 쓴다) */
   leaf: number;
 }
@@ -675,12 +677,35 @@ const CONFIRM_ROWS: Record<string, 'visit' | 'phone' | 'other'> = { 가정방문
 /** 확인방법이 줄마다 나뉜 양식에서, 확인한 때·대화자를 적을 줄 — 가정 방문을 골랐으면 그 줄, 아니면 전화 연락 줄. */
 const confirmTargetRow = (values: AbsenceValues): 'visit' | 'phone' => (values.confirmMethod === 'visit' ? 'visit' : 'phone');
 
+/** 이름과 그 뒤 「(서명 또는 인)」 사이의 틈 */
+const SIGN_GAP = '   ';
+
 function fillPara(parsed: ParsedPara, ctx: FillContext): void {
   const { para } = parsed;
   const v = ctx.values;
   const text = para.text;
   const mark = cleanInput(v.mark) || DEFAULT_MARK;
   let m: RegExpExecArray | null;
+
+  // ── 아랫줄에 값을 적는 이름표 — 이 줄에는 아무것도 적지 않는다 ─────────────
+  if (ctx.role === 'caption') return;
+
+  // ── 「학급담임」 이름표 아랫줄에 따로 있는 「(서명 또는 인)」 — 이름을 그 앞에 적는다 ──
+  if (ctx.role === 'teacherSign') {
+    hit(ctx, para, 'teacher');
+    const name = cleanInput(v.teacherName);
+    const at = Math.max(0, text.search(/\S/));
+    if (name) {
+      // 이름은 이름표(「학급담임」)의 글자 크기로 적는다. 이 줄의 글자보다 크면 줄이 그만큼 높아지므로,
+      // 칸에 그럴 높이가 남아 있을 때만 그렇게 한다.
+      const own = para.prs[at] ?? para.endPr ?? '0';
+      const rise = ctx.rolePr ? ctx.styles.charMetric(ctx.rolePr).height - ctx.styles.charMetric(own).height : -1;
+      const pr = rise >= 0 && rise <= ctx.budget.left ? ctx.styles.plain(ctx.rolePr) : own;
+      para.replace(at, at, `${name}${SIGN_GAP}`, pr, true);
+    }
+    para.mark('teacherName', ...wholeSpan(para.text));
+    return;
+  }
 
   // ── 빈칸뿐이라 칸의 모양으로 알아본 문단 ──────────────────────────────
   if (ctx.role === 'reason' || ctx.role === 'evidenceFree' || ctx.role === 'teacherOpinion' || ctx.role === 'confirmPerson') {
@@ -1029,7 +1054,7 @@ function fillPara(parsed: ParsedPara, ctx: FillContext): void {
     return;
   }
 
-  // 학급담임 ___      (「(서명 또는 인)」은 아랫줄에 따로 있는 양식)
+  // 학급담임 ___      (이름표만 홀로 있는 칸 — 아랫줄에 「(서명 또는 인)」이 있으면 fillCell 이 그 줄에 적게 한다)
   if (ctx.part === 'teacher' && (m = /^\s*학급\s*담임(\s*)$/d.exec(text))) {
     hit(ctx, para, 'teacher');
     const name = cleanInput(v.teacherName);
@@ -1086,7 +1111,7 @@ function fillCell(cellXml: string, ctx: FillContext, fillOne: (xml: string) => s
   const notes = noteRanges(cellXml);
   const pieces = [...cellXml.matchAll(LEAF_PARA_RE)]
     .filter((m) => !notes.some(([start, end]) => m.index > start && m.index < end))
-    .map((m) => ({ start: m.index, xml: m[0], text: parsePara(m[0])?.para.text ?? null, role: '', drop: false, after: '' }));
+    .map((m) => ({ start: m.index, xml: m[0], text: parsePara(m[0])?.para.text ?? null, role: '', pr: '', drop: false, after: '' }));
   const blank = (index: number): boolean => pieces[index] !== undefined && pieces[index].text !== null && squeeze(pieces[index].text!) === '';
   const v = ctx.values;
 
@@ -1099,6 +1124,12 @@ function fillCell(cellXml: string, ctx: FillContext, fillOne: (xml: string) => s
       const text = squeeze(piece.text ?? '');
       // 담임의견(필요시 작성) 아래의 빈 줄
       if (/^담임의견/.test(text) && blank(index + 1)) pieces[index + 1].role = 'teacherOpinion';
+      // 「학급담임」 이름표 아랫줄에 「(서명 또는 인)」이 따로 있다 — 이름은 이름표 옆이 아니라 서명 자리 앞에 적는다.
+      if (text === '학급담임' && ctx.part === 'teacher' && /^\((?:서명또는)?인\)$/.test(squeeze(pieces[index + 1]?.text ?? ''))) {
+        piece.role = 'caption';
+        pieces[index + 1].role = 'teacherSign';
+        pieces[index + 1].pr = parsePara(piece.xml)?.para.prs[0] ?? '';
+      }
       // 확인자(학생과의 관계) 아래의 빈 줄 — 고른 확인방법의 줄에만 적는다. 적을 줄이 없으면 한 줄 더한다.
       if (text === '확인자(학생과의관계)' && ctx.part === 'teacher' && ctx.confirmRow === confirmTargetRow(v)) {
         if (blank(index + 1)) pieces[index + 1].role = 'confirmPerson';
@@ -1115,11 +1146,11 @@ function fillCell(cellXml: string, ctx: FillContext, fillOne: (xml: string) => s
   });
 
   // 걷어 내고 더한 대로 칸을 다시 짜서 남는 높이를 잰 다음, 문단을 하나씩 채운다.
-  const parts: Array<{ xml: string; role: string | null }> = [];
+  const parts: Array<{ xml: string; role: string | null; pr?: string }> = [];
   let pos = 0;
   for (const piece of pieces) {
     parts.push({ xml: cellXml.slice(pos, piece.start), role: null });
-    if (!piece.drop) parts.push({ xml: piece.xml, role: piece.role });
+    if (!piece.drop) parts.push({ xml: piece.xml, role: piece.role, pr: piece.pr });
     if (piece.after) parts.push({ xml: piece.after, role: 'confirmPerson' });
     pos = piece.start + piece.xml.length;
   }
@@ -1128,9 +1159,11 @@ function fillCell(cellXml: string, ctx: FillContext, fillOne: (xml: string) => s
   const out = parts.map((part) => {
     if (part.role === null) return part.xml;
     ctx.role = part.role;
+    ctx.rolePr = part.pr ?? '';
     return fillOne(part.xml);
   }).join('');
   ctx.role = '';
+  ctx.rolePr = '';
   // 다음 칸이 이 칸을 이름표로 볼 수 있게 글자를 적어 둔다 (각주 안의 글은 뺀다).
   ctx.label = squeeze([...cellXml.replace(NOTE_RE, '').matchAll(/<hp:t>([\s\S]*?)<\/hp:t>/g)].map((m) => decodeXml(m[1].replace(/<[^>]+>/g, ''))).join(''));
   return out;
@@ -1419,7 +1452,12 @@ function linesegXml(parsed: ParsedPara, ctx: FillContext): string {
     ctx.budget.left -= Math.max(0, growth(starts.length, scale));
   }
 
-  const lineScale = lineScaleAt(scale);
+  // 적은 글이 이 줄의 글자보다 크면 줄도 그만큼 높아진다 (한글은 줄에서 가장 큰 글자에 줄 높이를 맞춘다).
+  const tallest = Math.max(0, ...para.prs.filter((_, i) => para.fit[i]).map((pr) => ctx.styles.charMetric(pr).height));
+  const rise = starts.length <= 1 && scale === 1 && tallest > Number(textheight) ? tallest / Number(textheight) : 1;
+  if (rise !== 1) ctx.budget.left -= Math.round(Number(vertsize) * rise) - Number(vertsize);
+
+  const lineScale = rise !== 1 ? rise : lineScaleAt(scale);
   if (scale !== 1) {
     ctx.shrunk.add(para.field);
     para.prs = para.prs.map((pr, i) => (para.fit[i] ? ctx.styles.sized(pr, scaledHeight(ctx.styles.charMetric(pr).height, scale)) : pr));
@@ -1524,7 +1562,7 @@ export function fillAbsenceReport(
     const ctx: FillContext = {
       values, mode, styles, found, dateLines: 0, shrunk: new Set(), overflow: new Set(), budget: { left: 0 }, origin, images, picture: '',
       record: index, spots, spotParas: 0,
-      part: 'guardian', lastField: '', label: '', confirmRow: '', role: '', leaf: 0,
+      part: 'guardian', lastField: '', label: '', confirmRow: '', role: '', rolePr: '', leaf: 0,
     };
     const firstSpot = spots.length;
     let filled = fillBody(body, ctx);
