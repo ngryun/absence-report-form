@@ -27,7 +27,8 @@
         <form id="absence-form" autocomplete="off">
           <div class="school-bar">
             <label class="school-bar__label" for="school-select">학교 양식</label>
-            <select id="school-select" class="school-bar__select" title="학교마다 결석신고서 양식이 다릅니다. 학교를 고르면 그 학교의 양식으로 바뀌고, 그 양식에 없는 칸은 입력 폼에서 감춥니다."></select>
+            <select id="school-select" class="school-bar__select" title="학교마다 결석신고서 양식이 다릅니다. 학교를 고르면 그 학교의 양식으로 바뀌고, 그 양식에 없는 칸은 입력 폼에서 감춥니다. 고른 학교는 이 브라우저에 저장되어 다음에도 그 양식으로 엽니다."></select>
+            <span id="school-saved" class="school-bar__saved" aria-live="polite"></span>
           </div>
           <div class="form-tabs" role="tablist" aria-label="입력 항목">
             <button type="button" id="form-tab-report" role="tab" aria-controls="form-panel-report" aria-selected="true" tabindex="0" data-form-tab="report">신고 내용</button>
@@ -200,7 +201,7 @@
               <fieldset>
                 <legend>학교 · 표시</legend>
                 <label>학교 이름 <input name="schoolName" type="text" maxlength="30" /></label>
-                <p class="field-hint">양식 아래 「○○학교장 귀하」에 들어갑니다. 학년·반·담임 성명·학교 이름은 한 번 적으면 계속 기억합니다. 다른 학교의 양식을 쓰려면 맨 위 <b>학교 양식</b>에서 학교를 고르세요.</p>
+                <p class="field-hint">양식 아래 「○○학교장 귀하」에 들어갑니다. 학년·반·담임 성명·학교 이름은 한 번 적으면 계속 기억합니다. 다른 학교의 양식을 쓰려면 맨 위 <b>학교 양식</b>에서 학교를 고르세요 — 고른 학교도 이 브라우저에 저장되어 다음에 열 때 그 양식으로 엽니다.</p>
                 <div class="option-row" role="radiogroup" aria-label="괄호 안 표시 기호">
                   <span class="option-row__label">괄호 표시</span>
                   <label class="chip chip--option"><input type="radio" name="mark" value="○" checked /><span>○</span></label>

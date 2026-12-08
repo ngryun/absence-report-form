@@ -39,6 +39,7 @@ const queueEl = document.getElementById('queue') as HTMLElement;
 const queueListEl = document.getElementById('queue-list') as HTMLElement;
 const queueTitleEl = document.getElementById('queue-title') as HTMLElement;
 const schoolSelectEl = document.getElementById('school-select') as HTMLSelectElement;
+const schoolSavedEl = document.getElementById('school-saved') as HTMLElement;
 
 // ---------------------------------------------------------------------------
 // 폼 ↔ 값
@@ -1160,6 +1161,19 @@ function askedSchool(): string | null {
 }
 
 /**
+ * 주소에 ?school= 이 붙어 있으면 방금 고른 학교로 고쳐 둔다 —
+ * 그대로 두면 새로 고칠 때 주소가 앞 학교로 되돌려 놓아, 고른 학교가 저장되지 않은 것처럼 보인다.
+ */
+function followAskedSchool(id: string): void {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('school') || url.searchParams.get('school') === id) return;
+    url.searchParams.set('school', id);
+    window.history.replaceState(window.history.state, '', url);
+  } catch { /* 주소를 못 고쳐도 쓰는 데는 지장이 없다 */ }
+}
+
+/**
  * 그 학교의 양식을 연다 — 화면의 칸을 양식에 맞추고, 엔진이 그 양식의 글꼴을 받게 한다.
  * rename: 학교 이름 칸도 그 학교로 바꾼다 (학교를 바꿀 때). 아니면 비어 있을 때만 채운다.
  */
@@ -1176,6 +1190,13 @@ async function openSchool(id: string, bytes: Uint8Array, rename: boolean): Promi
   warnedMissing = false;
   schoolSelectEl.value = id;
   saveJson(SCHOOL_KEY, id);
+  // 정말 저장됐는지 되읽어 보고 알린다 (비공개 창처럼 저장소를 못 쓰는 브라우저에서는 다음에 다시 골라야 한다).
+  const saved = loadJson<string>(SCHOOL_KEY) === id;
+  schoolSavedEl.textContent = saved ? '✓ 이 브라우저에 저장됨' : '저장 안 됨';
+  schoolSavedEl.title = saved
+    ? '고른 학교를 이 브라우저가 기억합니다. 다음에 열어도 이 학교 양식으로 엽니다.'
+    : '이 브라우저는 저장소를 쓸 수 없어(비공개 창 등) 고른 학교를 기억하지 못합니다. 다음에 열 때 다시 골라 주세요.';
+  schoolSavedEl.classList.toggle('is-unsaved', !saved);
   const name = opened.schoolName || findSchool(id)?.name || '';
   if (rename || !input('schoolName').value.trim()) input('schoolName').value = name;
   // 「√표를 합니다」라고 적힌 양식은 표시 기호도 √ 로 맞춘다 (설정 탭에서 바꿀 수 있다).
@@ -1195,10 +1216,12 @@ async function switchSchool(id: string): Promise<void> {
   if (!school || school.id === schoolId) return;
   setStatus(`${school.name} 양식을 불러오는 중...`, false, true);
   await openSchool(school.id, await fetchSchoolTemplate(school.id), true);
+  followAskedSchool(school.id);
   previewEdit?.close();
   scrollPreviewTo = Infinity;
   onFormChanged();
-  setStatus(`${school.name} 양식으로 바꿨습니다. 이 양식에 없는 칸은 입력 폼에서 감췄습니다.`);
+  const kept = loadJson<string>(SCHOOL_KEY) === school.id;
+  setStatus(`${school.name} 양식으로 바꿨습니다.${kept ? ' 이 브라우저에 저장해서 다음에도 이 양식으로 엽니다.' : ''} 이 양식에 없는 칸은 입력 폼에서 감췄습니다.`);
 }
 
 function setupSchoolSelect(): void {

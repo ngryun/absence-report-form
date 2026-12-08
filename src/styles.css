@@ -125,6 +125,10 @@ html, body {
 }
 .school-bar__select:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
 .school-bar__select:disabled { opacity: 0.6; }
+/* 고른 학교가 이 브라우저에 저장됐음을 알리는 작은 글 — 양식을 받는 동안에는 감춘다 */
+.school-bar__saved { flex: 0 0 auto; font-size: 11px; color: #15803d; white-space: nowrap; cursor: help; }
+.school-bar__saved.is-unsaved { color: #b45309; }
+.school-bar__select:disabled + .school-bar__saved { visibility: hidden; }
 
 .form-tabs {
   display: grid;
