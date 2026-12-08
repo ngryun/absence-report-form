@@ -19,11 +19,41 @@ const DAY = 86_400_000;
 test('학부모에게 보여 줄 내용만 고른다 — 담임 확인 칸과 서명 그림은 링크에 넣지 않는다', () => {
   const shared = pickShared(sampleValues({ guardianSign: signatureBase64() }));
   assert.deepEqual(Object.keys(shared).sort(), [
-    'classNo', 'days', 'disposal', 'endDate', 'evidenceDoctor', 'evidenceOther', 'evidencePharmacy', 'grade', 'guardianName',
+    'absenceType', 'classNo', 'days', 'disposal', 'endDate', 'evidenceDoctor', 'evidenceNone', 'evidenceOther', 'evidencePharmacy', 'grade', 'guardianName',
     'number', 'reason', 'schoolName', 'startDate', 'studentName', 'submitDate', 'timing',
   ]);
   assert.equal(shared.studentName, '홍길동');
   assert.equal(shared.evidenceDoctor, true);
+  // 결석 종류는 담임이 적는 칸이다 — 보호자가 고르는 양식(고성중 등)에서만 보낸다.
+  assert.equal(sampleValues().absenceType, 'illness');
+  assert.equal(shared.absenceType, '');
+  assert.equal(pickShared(sampleValues(), { absenceType: true }).absenceType, 'illness');
+  assert.equal(pickShared(sampleValues({ absenceType: 'nonsense' }), { absenceType: true }).absenceType, '');
+});
+
+test('새 칸이 없는 내용은 예전과 글자 하나 다르지 않은 링크가 되고, 예전 링크도 그대로 읽는다', async () => {
+  const { deflateRawSync } = await import('node:zlib');
+  const pack = (list) => toBase64Url(new Uint8Array(deflateRawSync(Buffer.from(JSON.stringify(list)))));
+  const old = ['간성초등학교', '3', '2', '15', '홍길동', 'after', '2026-12-07', '2026-12-08', '2', '감기', '진료비 영수증', 'shred', '2026-12-09', '홍판서', 1];
+  // 예전 링크(값 15개)를 풀었다가 다시 싸면 같은 글자다 — 보낸 서명 요청과 받은 서명이 그대로 맞는다.
+  const report = decodeReport(pack(old));
+  assert.equal(report.absenceType, '');
+  assert.equal(report.evidenceNone, false);
+  assert.equal(encodeReport(report), encodeReport(pickShared(sampleValues())));
+  assert.deepEqual(JSON.parse(new TextDecoder().decode((await import('pako')).inflateRaw(fromBase64Url(encodeReport(report))))), old);
+  // 새 칸: 「없음」은 표시 값의 셋째 비트, 결석 종류는 끝에 덧붙인다.
+  const fresh = pickShared(sampleValues({ evidenceDoctor: false, evidenceNone: true, absenceType: 'excused' }), { absenceType: true });
+  const back = decodeReport(encodeReport(fresh));
+  assert.deepEqual(back, fresh);
+  assert.equal(back.evidenceNone, true);
+  assert.equal(back.absenceType, 'excused');
+  assert.equal(sameContent(back, { ...back, absenceType: 'illness' }), false);
+  assert.equal(sameContent(back, { ...back, evidenceNone: false }), false);
+  assert.equal(decodeReport(pack([...old, 'illness'])).absenceType, 'illness');
+  assert.equal(decodeReport(pack([...old, ''])), null, '끝에 빈 값을 붙인 링크');
+  assert.equal(decodeReport(pack([...old, 'maybe'])), null, '모르는 결석 종류');
+  assert.equal(decodeReport(pack([...old, 'illness', 'x'])), null, '값의 개수');
+  assert.equal(decodeReport(pack([...old.slice(0, 14), 8])), null, '모르는 표시 값');
 });
 
 test('내용을 링크에 담았다가 그대로 꺼낸다', () => {

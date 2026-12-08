@@ -15,7 +15,7 @@ import type { AbsenceValues } from './absence-fill.ts';
 import { decodeBase64, pngSize } from './png.ts';
 import {
   buildSignLink, contentMark, decodeReport, encodeReport, newSecret, openSignature, pickShared, sameContent, signatureId,
-  type SharedReport, type SignedRecord,
+  type ShareOptions, type SharedReport, type SignedRecord,
 } from './sign-link.ts';
 import {
   KEEP_DAYS, daysLeft, isExpired, normalizeRequests, orderRequests, requestState, requestTitle, serializeRequests,
@@ -28,6 +28,8 @@ export interface SignPanelHost {
   values(): AbsenceValues;
   /** 모아 둔 신고서 — 맞는 서명이 있으면 여기에도 넣는다 */
   queue(): AbsenceValues[];
+  /** 지금 양식에서 보호자가 적는 칸 (학교마다 다르다) — 학부모에게 보낼 내용을 고르는 데 쓴다 */
+  shareOptions?(): ShareOptions;
   /** 폼의 서명 그림을 바꾼다 ('' 이면 뺀다). 이름을 주면 보호자 성명도 바꾼다. 다시 그리지는 않는다. */
   setSign(png: string, name?: string): void;
   /** 요청에 담긴 내용(학생·기간·사유…)을 폼에 불러온다. 받은 서명이 있으면 함께. */
@@ -179,9 +181,11 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
   /** 이 서명 그림이 어느 요청에서 온 것인지 */
   const sourceOf = (png: string): SignRequest | undefined => requests.find((request) => request.signature?.png === png);
   const hasStudent = (values: AbsenceValues): boolean => Boolean(values.studentName || values.number);
+  /** 학부모에게 보여 줄 내용 — 지금 양식에서 보호자가 적는 칸만 */
+  const pick = (values: AbsenceValues): SharedReport => pickShared(values, host.shareOptions?.());
   /** 이 신고서 내용으로 받은 서명 (없으면 undefined) */
   const signedFor = (values: AbsenceValues): SignRequest | undefined =>
-    (hasStudent(values) ? signedRequestFor(requests, pickShared(values), values.guardianSign) : undefined);
+    (hasStudent(values) ? signedRequestFor(requests, pick(values), values.guardianSign) : undefined);
 
   // -------------------------------------------------------------------------
   // 그리기
@@ -270,8 +274,8 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
   function render(): void {
     const values = host.values();
     const filled = hasStudent(values);
-    const shared = pickShared(values);
-    const queuedReports = host.queue().map(pickShared);
+    const shared = pick(values);
+    const queuedReports = host.queue().map(pick);
     const isCurrent = (request: SignRequest): boolean => filled && sameContent(shared, request.report);
     const isQueued = (request: SignRequest): boolean => queuedReports.some((report) => sameContent(report, request.report));
     const signed = signedFor(values);
@@ -356,7 +360,7 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
       host.status('결석 기간을 먼저 골라 주세요.', true);
       return;
     }
-    const shared = pickShared(values);
+    const shared = pick(values);
     const waiting = waitingRequestFor(requests, shared);
     if (waiting) {
       await present(waiting, false);
@@ -414,11 +418,11 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
     const signature = request.signature;
     if (!signature) return '';
     const values = host.values();
-    if (hasStudent(values) && sameContent(pickShared(values), request.report)) {
+    if (hasStudent(values) && sameContent(pick(values), request.report)) {
       if (values.guardianSign !== signature.png) host.setSign(signature.png, signature.name);
       return 'form';
     }
-    const queued = host.queue().find((item) => sameContent(pickShared(item), request.report));
+    const queued = host.queue().find((item) => sameContent(pick(item), request.report));
     if (queued) {
       if (queued.guardianSign !== signature.png) {
         queued.guardianSign = signature.png;
@@ -436,7 +440,7 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
       ? `${title} — 보호자 서명이 들어간 결석신고서입니다. 미리보기에서 확인하고 HWPX·인쇄로 내보내세요.`
       : `${title} — 서명을 요청해 둔 결석신고서입니다. 아직 서명은 없습니다.`;
     const values = host.values();
-    const shared = pickShared(values);
+    const shared = pick(values);
     /** 다른 요청의 링크 칸이 펼쳐져 있으면 접고(이제 이 신고서를 본다), 바뀐 것을 그린다. */
     const settle = (): void => {
       if (openId !== request.id) openId = '';
@@ -451,7 +455,7 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
       host.status(done);
       return;
     }
-    const queueIndex = host.queue().findIndex((item) => sameContent(pickShared(item), request.report));
+    const queueIndex = host.queue().findIndex((item) => sameContent(pick(item), request.report));
     if (queueIndex >= 0) {
       settle();
       host.showPreview(queueIndex);

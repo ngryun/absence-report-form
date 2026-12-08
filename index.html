@@ -18,13 +18,17 @@
       </button>
       <div class="header-text">
         <h1>결석신고서 작성</h1>
-        <p class="subtitle">입력하면 오른쪽 양식에 바로 채워집니다. 명단에서 학생을 누르고, 날짜와 사유만 고르면 됩니다. 입력한 내용은 이 브라우저에만 저장됩니다.</p>
+        <p class="subtitle">입력하면 오른쪽 양식에 바로 채워집니다. 양식의 칸을 눌러 바로 고칠 수도 있습니다. 명단에서 학생을 누르고, 날짜와 사유만 고르면 됩니다. 입력한 내용은 이 브라우저에만 저장됩니다.</p>
       </div>
     </header>
 
     <div class="app-body">
       <section id="form-pane" class="form-pane" aria-label="입력 폼">
         <form id="absence-form" autocomplete="off">
+          <div class="school-bar">
+            <label class="school-bar__label" for="school-select">학교 양식</label>
+            <select id="school-select" class="school-bar__select" title="학교마다 결석신고서 양식이 다릅니다. 학교를 고르면 그 학교의 양식으로 바뀌고, 그 양식에 없는 칸은 입력 폼에서 감춥니다."></select>
+          </div>
           <div class="form-tabs" role="tablist" aria-label="입력 항목">
             <button type="button" id="form-tab-report" role="tab" aria-controls="form-panel-report" aria-selected="true" tabindex="0" data-form-tab="report">신고 내용</button>
             <button type="button" id="form-tab-teacher" role="tab" aria-controls="form-panel-teacher" aria-selected="false" tabindex="-1" data-form-tab="teacher">담임 확인</button>
@@ -36,9 +40,9 @@
             <div id="form-panel-report" class="form-tab-panel" role="tabpanel" aria-labelledby="form-tab-report" tabindex="0">
               <fieldset>
                 <legend>학생</legend>
-                <div class="student-grid">
+                <div class="student-grid" id="student-grid">
                   <label>학년 <input name="grade" type="text" inputmode="numeric" maxlength="2" /></label>
-                  <label>반 <input name="classNo" type="text" inputmode="numeric" maxlength="3" /></label>
+                  <label data-needs="classNo">반 <input name="classNo" type="text" inputmode="numeric" maxlength="3" /></label>
                   <label>번호 <input name="number" type="text" inputmode="numeric" maxlength="3" /></label>
                   <label>성명 <input name="studentName" type="text" list="roster-names" /></label>
                 </div>
@@ -47,9 +51,9 @@
                 <p id="roster-empty-hint" class="field-hint">「명단 · 설정」 탭에 학생 명단을 붙여 넣으면 여기서 한 번 눌러 번호·성명을 채웁니다.</p>
               </fieldset>
 
-              <fieldset>
+              <fieldset id="period-fieldset">
                 <legend>결석 기간</legend>
-                <div class="form-two-columns">
+                <div class="date-rows">
                   <label>시작일 <input name="startDate" type="date" /></label>
                   <label>종료일 <input name="endDate" type="date" /></label>
                 </div>
@@ -64,7 +68,7 @@
                   <label class="days-row__input">일수 <span class="input-with-unit"><input name="days" type="text" inputmode="numeric" maxlength="4" /><span>일간</span></span></label>
                   <p id="days-hint" class="field-hint days-row__hint" role="status"></p>
                 </div>
-                <div class="option-row" role="radiogroup" aria-label="결석(하고자, 하였으므로) 표시">
+                <div class="option-row" role="radiogroup" aria-label="결석(하고자, 하였으므로) 표시" data-needs="timing:before timing:after">
                   <span class="option-row__label">문구 표시</span>
                   <label class="chip chip--option"><input type="radio" name="timing" value="" checked /><span>표시 안 함</span></label>
                   <label class="chip chip--option"><input type="radio" name="timing" value="before" /><span>하고자 (사전)</span></label>
@@ -78,14 +82,15 @@
                 <div id="reason-chips" class="chips" aria-label="자주 쓰는 사유"></div>
               </fieldset>
 
-              <fieldset>
+              <fieldset data-needs="evidenceDoctor evidencePharmacy evidenceNone evidenceOther disposal:return disposal:shred">
                 <legend>증명서류</legend>
-                <div class="chips">
-                  <label class="chip chip--option"><input type="checkbox" name="evidenceDoctor" value="1" /><span>㈎ 진단서 · 의견서</span></label>
-                  <label class="chip chip--option"><input type="checkbox" name="evidencePharmacy" value="1" /><span>㈏ 처방전 · 약봉투</span></label>
+                <div class="chips" data-needs="evidenceDoctor evidencePharmacy evidenceNone">
+                  <label class="chip chip--option" data-needs="evidenceDoctor"><input type="checkbox" name="evidenceDoctor" value="1" /><span><span data-form-text="㈎">㈎ </span>진단서 · 의견서</span></label>
+                  <label class="chip chip--option" data-needs="evidencePharmacy"><input type="checkbox" name="evidencePharmacy" value="1" /><span><span data-form-text="㈏">㈏ </span>처방전 · 약봉투</span></label>
+                  <label class="chip chip--option" data-needs="evidenceNone"><input type="checkbox" name="evidenceNone" value="1" /><span>없음</span></label>
                 </div>
-                <label>㈐ 기타 <input name="evidenceOther" type="text" maxlength="40" placeholder="예: 진료비 영수증" /></label>
-                <div class="option-row" role="radiogroup" aria-label="증명서류 처리방법">
+                <label data-needs="evidenceOther"><span id="evidence-other-label"><span data-form-text="㈐">㈐ </span>기타</span> <input name="evidenceOther" type="text" maxlength="40" placeholder="예: 진료비 영수증" /></label>
+                <div class="option-row" role="radiogroup" aria-label="증명서류 처리방법" data-needs="disposal:return disposal:shred">
                   <span class="option-row__label">처리방법</span>
                   <label class="chip chip--option"><input type="radio" name="disposal" value="" checked /><span>표시 안 함</span></label>
                   <label class="chip chip--option"><input type="radio" name="disposal" value="return" /><span>회수요청</span></label>
@@ -120,54 +125,60 @@
 
             <!-- ───────────── 담임교사 확인서 ───────────── -->
             <div id="form-panel-teacher" class="form-tab-panel" role="tabpanel" aria-labelledby="form-tab-teacher" tabindex="0" hidden>
-              <fieldset>
-                <legend>❶ 결석종류</legend>
+              <!-- 결석 종류를 보호자가 고르는 양식(고성중 등)에서는 main.ts 가 이 칸을 「신고 내용」 탭으로 옮긴다. -->
+              <fieldset id="absence-type-fieldset" data-needs="absenceType:illness absenceType:unexcused absenceType:other absenceType:excused">
+                <legend>결석종류</legend>
                 <div class="chips" role="radiogroup" aria-label="결석종류">
                   <label class="chip chip--option"><input type="radio" name="absenceType" value="" checked /><span>표시 안 함</span></label>
-                  <label class="chip chip--option"><input type="radio" name="absenceType" value="illness" /><span>질병</span></label>
-                  <label class="chip chip--option"><input type="radio" name="absenceType" value="unexcused" /><span>미인정</span></label>
-                  <label class="chip chip--option"><input type="radio" name="absenceType" value="other" /><span>기타</span></label>
-                  <label class="chip chip--option"><input type="radio" name="absenceType" value="excused" /><span>출석인정</span></label>
+                  <label class="chip chip--option" data-needs="absenceType:illness"><input type="radio" name="absenceType" value="illness" /><span>질병</span></label>
+                  <label class="chip chip--option" data-needs="absenceType:unexcused"><input type="radio" name="absenceType" value="unexcused" /><span>미인정</span></label>
+                  <label class="chip chip--option" data-needs="absenceType:other"><input type="radio" name="absenceType" value="other" /><span>기타</span></label>
+                  <label class="chip chip--option" data-needs="absenceType:excused"><input type="radio" name="absenceType" value="excused" /><span>출석인정</span></label>
                 </div>
               </fieldset>
 
-              <fieldset>
-                <legend>❷ 증명서류</legend>
-                <div class="chips" aria-label="담임 확인 증명서류">
-                  <label class="chip chip--option"><input type="checkbox" name="teacherEvidence" value="진단서" /><span>진단서</span></label>
-                  <label class="chip chip--option"><input type="checkbox" name="teacherEvidence" value="의견서" /><span>의견서</span></label>
-                  <label class="chip chip--option"><input type="checkbox" name="teacherEvidence" value="처방전" /><span>처방전</span></label>
-                  <label class="chip chip--option"><input type="checkbox" name="teacherEvidence" value="없음" /><span>없음</span></label>
+              <fieldset id="teacher-evidence-fieldset" data-needs="teacherEvidence:진단서 teacherEvidence:의견서 teacherEvidence:처방전 teacherEvidence:없음 teacherEvidenceOther issueDate issuer">
+                <legend>증명서류</legend>
+                <div class="chips" aria-label="담임 확인 증명서류" data-needs="teacherEvidence:진단서 teacherEvidence:의견서 teacherEvidence:처방전 teacherEvidence:없음">
+                  <label class="chip chip--option" data-needs="teacherEvidence:진단서"><input type="checkbox" name="teacherEvidence" value="진단서" /><span id="teacher-evidence-doctor-label">진단서</span></label>
+                  <label class="chip chip--option" data-needs="teacherEvidence:의견서"><input type="checkbox" name="teacherEvidence" value="의견서" /><span>의견서</span></label>
+                  <label class="chip chip--option" data-needs="teacherEvidence:처방전"><input type="checkbox" name="teacherEvidence" value="처방전" /><span id="teacher-evidence-pharmacy-label">처방전</span></label>
+                  <label class="chip chip--option" data-needs="teacherEvidence:없음"><input type="checkbox" name="teacherEvidence" value="없음" /><span>없음</span></label>
                 </div>
-                <label>기타 <input name="teacherEvidenceOther" type="text" maxlength="12" placeholder="예: 약봉투" /></label>
-                <p class="field-hint">고른 낱말은 양식에서 <b>굵은 밑줄</b>로 표시됩니다.</p>
-                <div class="form-two-columns">
-                  <label>증명서류 발행일 <input name="issueDate" type="date" /></label>
-                  <label>발행기관 <input name="issuer" type="text" maxlength="30" list="issuer-options" placeholder="예: ○○의원" /></label>
+                <label data-needs="teacherEvidenceOther">기타 <input name="teacherEvidenceOther" type="text" maxlength="12" placeholder="예: 약봉투" /></label>
+                <p id="teacher-evidence-hint" class="field-hint">고른 낱말은 양식에서 <b>굵은 밑줄</b>로 표시됩니다.</p>
+                <div class="form-two-columns form-two-columns--date-first" data-needs="issueDate issuer">
+                  <label data-needs="issueDate">증명서류 발행일 <input name="issueDate" type="date" /></label>
+                  <label data-needs="issuer">발행기관 <input name="issuer" type="text" maxlength="30" list="issuer-options" placeholder="예: ○○의원" /></label>
                 </div>
                 <datalist id="issuer-options"></datalist>
               </fieldset>
 
-              <fieldset>
-                <legend>❸ 확인방법</legend>
-                <div class="chips" role="radiogroup" aria-label="확인방법">
+              <fieldset data-needs="confirmMethod:phone confirmMethod:visit confirmMethod:other confirmDate confirmHour confirmPerson">
+                <legend>확인방법</legend>
+                <div class="chips" role="radiogroup" aria-label="확인방법" data-needs="confirmMethod:phone confirmMethod:visit confirmMethod:other">
                   <label class="chip chip--option"><input type="radio" name="confirmMethod" value="" checked /><span>표시 안 함</span></label>
-                  <label class="chip chip--option"><input type="radio" name="confirmMethod" value="phone" /><span>전화 연락</span></label>
-                  <label class="chip chip--option"><input type="radio" name="confirmMethod" value="visit" /><span>가정 방문</span></label>
-                  <label class="chip chip--option"><input type="radio" name="confirmMethod" value="other" /><span>기타</span></label>
+                  <label class="chip chip--option" data-needs="confirmMethod:phone"><input type="radio" name="confirmMethod" value="phone" /><span>전화 연락</span></label>
+                  <label class="chip chip--option" data-needs="confirmMethod:visit"><input type="radio" name="confirmMethod" value="visit" /><span>가정 방문</span></label>
+                  <label class="chip chip--option" data-needs="confirmMethod:other"><input type="radio" name="confirmMethod" value="other" /><span>기타</span></label>
                 </div>
                 <label data-confirm-other hidden>기타 방법 <input name="confirmOther" type="text" maxlength="6" placeholder="예: 문자" /></label>
-                <div class="confirm-grid">
+                <div class="confirm-grid" data-needs="confirmDate confirmHour">
                   <label>확인한 날 <input name="confirmDate" type="date" /></label>
                   <label>시 <span class="input-with-unit"><input name="confirmHour" type="text" inputmode="numeric" maxlength="2" placeholder="9" /><span>시</span></span></label>
                 </div>
-                <label>대화자 (학생과의 관계) <input name="confirmPerson" type="text" maxlength="12" placeholder="예: 어머니" /></label>
-                <div class="chips" aria-label="대화자 빠른 선택">
+                <label data-needs="confirmPerson">대화자 (학생과의 관계) <input name="confirmPerson" type="text" maxlength="12" placeholder="예: 어머니" /></label>
+                <div class="chips" aria-label="대화자 빠른 선택" data-needs="confirmPerson">
                   <button type="button" class="chip" data-fill="confirmPerson" data-value="어머니">어머니</button>
                   <button type="button" class="chip" data-fill="confirmPerson" data-value="아버지">아버지</button>
                   <button type="button" class="chip" data-fill="confirmPerson" data-value="할머니">할머니</button>
                   <button type="button" class="chip" data-fill="confirmPerson" data-value="할아버지">할아버지</button>
                 </div>
+              </fieldset>
+
+              <fieldset data-needs="teacherOpinion">
+                <legend>담임의견</legend>
+                <input name="teacherOpinion" type="text" maxlength="80" placeholder="필요할 때만 적습니다" aria-label="담임의견" />
               </fieldset>
 
               <fieldset>
@@ -189,7 +200,7 @@
               <fieldset>
                 <legend>학교 · 표시</legend>
                 <label>학교 이름 <input name="schoolName" type="text" maxlength="30" /></label>
-                <p class="field-hint">양식 아래 「○○학교장 귀하」에 들어갑니다. 학년·반·담임 성명·학교 이름은 한 번 적으면 계속 기억합니다.</p>
+                <p class="field-hint">양식 아래 「○○학교장 귀하」에 들어갑니다. 학년·반·담임 성명·학교 이름은 한 번 적으면 계속 기억합니다. 다른 학교의 양식을 쓰려면 맨 위 <b>학교 양식</b>에서 학교를 고르세요.</p>
                 <div class="option-row" role="radiogroup" aria-label="괄호 안 표시 기호">
                   <span class="option-row__label">괄호 표시</span>
                   <label class="chip chip--option"><input type="radio" name="mark" value="○" checked /><span>○</span></label>
@@ -229,6 +240,7 @@
         <div id="scroll-container">
           <div id="scroll-content"></div>
         </div>
+        <button type="button" id="btn-spot-hints" class="hint-toggle" aria-pressed="true" title="양식에서 눌러 고칠 수 있는 칸을 점선으로 보여 줍니다. 꺼도 누르면 고칠 수 있고, 내려받는 파일·인쇄에는 나오지 않습니다.">✏️ 누르는 칸 표시</button>
         <nav class="mobile-toolbar" aria-label="빠른 작업">
           <button type="button" id="btn-mobile-edit">✏️ 입력하기</button>
           <button type="button" id="btn-mobile-download">HWPX 저장</button>
@@ -240,7 +252,7 @@
     <div id="status" class="toast is-visible" role="status" aria-live="polite">양식을 불러오는 중...</div>
 
     <footer class="app-footer">
-      <span>결석신고서 양식: 2026학년도</span>
+      <span id="footer-form">결석신고서 양식: 학교 홈페이지에 올라온 서식</span>
       <span class="app-footer__divider" aria-hidden="true">·</span>
       <span>HWP 처리 엔진: <a href="https://github.com/edwardkim/rhwp" target="_blank" rel="noopener noreferrer">rhwp (@rhwp/core, MIT)</a></span>
     </footer>

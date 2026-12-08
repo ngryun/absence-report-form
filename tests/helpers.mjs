@@ -4,7 +4,7 @@ import { openTemplate } from '../src/absence-document.ts';
 import { emptyValues } from '../src/absence-fill.ts';
 
 // Buffer 가 아닌 순수 Uint8Array 로 — 브라우저에서 받는 것과 같은 모양.
-export const templateBytes = new Uint8Array(readFileSync(new URL('../public/templates/absence-report.hwpx', import.meta.url)));
+export const templateBytes = new Uint8Array(readFileSync(new URL('../public/templates/ganseong-es.hwpx', import.meta.url)));
 export const template = openTemplate(templateBytes);
 
 /** 모든 칸을 채운 예시 값 */

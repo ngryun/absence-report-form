@@ -11,11 +11,14 @@ import { mountPreview, redrawPreview } from './preview';
 import { preloadFonts, registerFontFaces } from './fonts';
 import { printPdf, renderFirstPagePng, type PdfSaveResult } from './print-pdf';
 import { buildHwpx, openTemplate, type AbsenceTemplate } from './absence-document.ts';
-import { DEFAULT_MARK, emptyValues, fieldLabel, type AbsenceValues } from './absence-fill.ts';
+import { DEFAULT_MARK, emptyValues, fieldLabel, type AbsenceValues, type FillSpot } from './absence-fill.ts';
 import { countSchoolDays, describeDayCount, shiftDate, shortDate, todayValue } from './date-utils.ts';
 import { findByName, findByNumber, parseRoster, type Student } from './roster.ts';
 import { setupSignPanel, type SignPanel } from './sign-panel.ts';
+import { locateSpots } from './preview-spots.ts';
+import { setupPreviewEdit, type EditChoice, type EditSpec, type PreviewEdit, type SpotInfo } from './preview-edit.ts';
 import type { SharedReport, SignedRecord } from './sign-link.ts';
+import { DEFAULT_SCHOOL, SCHOOLS, findSchool, templatePath } from './schools.ts';
 
 // ---------------------------------------------------------------------------
 // 화면 요소
@@ -35,6 +38,7 @@ const daysHintEl = document.getElementById('days-hint') as HTMLElement;
 const queueEl = document.getElementById('queue') as HTMLElement;
 const queueListEl = document.getElementById('queue-list') as HTMLElement;
 const queueTitleEl = document.getElementById('queue-title') as HTMLElement;
+const schoolSelectEl = document.getElementById('school-select') as HTMLSelectElement;
 
 // ---------------------------------------------------------------------------
 // 폼 ↔ 값
@@ -42,12 +46,12 @@ const queueTitleEl = document.getElementById('queue-title') as HTMLElement;
 const TEXT_FIELDS = [
   'grade', 'classNo', 'number', 'studentName', 'startDate', 'endDate', 'days', 'reason', 'evidenceOther',
   'submitDate', 'guardianName', 'schoolName', 'teacherEvidenceOther', 'confirmOther', 'confirmDate',
-  'confirmHour', 'confirmPerson', 'issueDate', 'issuer', 'teacherDate', 'teacherName',
+  'confirmHour', 'confirmPerson', 'issueDate', 'issuer', 'teacherDate', 'teacherName', 'teacherOpinion',
   // 받은 보호자 서명 그림 — 화면에 보이지 않는 칸에 둔다 (sign-panel.ts 가 넣고 뺀다).
   'guardianSign',
 ] as const;
 const RADIO_FIELDS = ['timing', 'disposal', 'absenceType', 'confirmMethod', 'mark'] as const;
-const CHECK_FIELDS = ['evidenceDoctor', 'evidencePharmacy'] as const;
+const CHECK_FIELDS = ['evidenceDoctor', 'evidencePharmacy', 'evidenceNone'] as const;
 
 /** 「새로 작성」해도 남기는 칸 — 학급·학교는 한 번 적으면 계속 쓴다. */
 const STICKY_FIELDS: ReadonlyArray<keyof AbsenceValues> = ['grade', 'classNo', 'schoolName', 'teacherName', 'mark'];
@@ -62,7 +66,8 @@ function radios(name: string): HTMLInputElement[] {
   return [...formEl.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)];
 }
 
-function readForm(): AbsenceValues {
+/** 폼에 적힌 그대로 — 지금 양식에 없는 칸의 값도 들어 있다 (학교를 바꿔도 적어 둔 것이 남게, 저장할 때 쓴다). */
+function readRawForm(): AbsenceValues {
   const values = emptyValues() as unknown as Record<string, unknown>;
   for (const name of TEXT_FIELDS) values[name] = input(name).value.trim();
   for (const name of RADIO_FIELDS) values[name] = radios(name).find((el) => el.checked)?.value ?? '';
@@ -102,6 +107,101 @@ function normalizeValues(raw: unknown): AbsenceValues {
 const hasStudent = (values: AbsenceValues): boolean => Boolean(values.studentName || values.number);
 
 // ---------------------------------------------------------------------------
+// 학교마다 다른 칸 — 양식에 없는 칸은 화면에서 감추고 값도 쓰지 않는다
+
+/** 칸 이름 → 그 칸이 양식에 있는지 알려 주는 자리 이름. 여기 없는 칸은 어느 양식에나 있다. */
+const FIELD_NEEDS: Record<string, string> = {
+  classNo: 'classNo', evidenceDoctor: 'evidenceDoctor', evidencePharmacy: 'evidencePharmacy', evidenceNone: 'evidenceNone',
+  evidenceOther: 'evidenceOther', teacherEvidenceOther: 'teacherEvidenceOther', confirmOther: 'confirmMethod:other',
+  confirmDate: 'confirmDate', confirmHour: 'confirmHour', confirmPerson: 'confirmPerson',
+  issueDate: 'issueDate', issuer: 'issuer', teacherOpinion: 'teacherOpinion',
+};
+/** 고르는 칸 — 「이름:값」 자리가 양식에 있어야 그 값을 쓸 수 있다. */
+const CHOICE_FIELDS = ['timing', 'disposal', 'absenceType', 'confirmMethod'] as const;
+
+/** 지금 양식에 그 자리가 있는지. 양식을 아직 못 받았으면 있다고 본다. */
+function formHas(key: string): boolean {
+  return !template || template.keys.has(key);
+}
+
+/** 지금 양식에서 두 자리가 한 줄(같은 문단)에 있는지 — 한 줄에 몰린 양식은 칸이 좁다. */
+function onSameLine(a: string, b: string): boolean {
+  const leafOf = (key: string): number | undefined => template?.spots.find((spot) => spot.key === key)?.leaf;
+  return leafOf(a) !== undefined && leafOf(a) === leafOf(b);
+}
+
+/** 결석 종류를 보호자가 고르는 양식인지 (고성중 등). 아니면 담임이 적는 칸이다. */
+function guardianPicksType(): boolean {
+  return Boolean(template?.guardianKeys.has('absenceType:illness'));
+}
+
+/** 지금 양식에 없는 칸의 값을 비운다 — 감춘 칸에 남아 있던 값이 신고서·서명 요청 링크에 실려 나가지 않게. */
+function forTemplate(values: AbsenceValues): AbsenceValues {
+  if (!template) return values;
+  const record = { ...values } as unknown as Record<string, unknown>;
+  for (const [name, key] of Object.entries(FIELD_NEEDS)) {
+    if (!formHas(key)) record[name] = typeof record[name] === 'boolean' ? false : '';
+  }
+  for (const name of CHOICE_FIELDS) {
+    if (record[name] && !formHas(`${name}:${String(record[name])}`)) record[name] = '';
+  }
+  record.teacherEvidence = values.teacherEvidence.filter((word) => formHas(`teacherEvidence:${word}`));
+  return record as unknown as AbsenceValues;
+}
+
+/** 신고서에 넣을 값 — 폼에 적힌 것 가운데 지금 양식에 있는 칸만. */
+function readForm(): AbsenceValues {
+  return forTemplate(readRawForm());
+}
+
+/** 양식에 없는 칸을 화면에서 감추고, 양식에 따라 달라지는 이름표·자리를 맞춘다. */
+function applyTemplateFeatures(): void {
+  if (!template) return;
+  // data-needs: 적힌 자리 가운데 하나라도 양식에 있으면 보인다.
+  for (const el of formEl.querySelectorAll<HTMLElement>('[data-needs]')) {
+    el.hidden = !el.dataset.needs!.split(/\s+/).some((key) => template!.keys.has(key));
+  }
+  // data-form-text: 양식에 그 글자(㈎ ㈏ ㈐)가 있을 때만 이름표에도 보인다.
+  for (const el of formEl.querySelectorAll<HTMLElement>('[data-form-text]')) {
+    el.hidden = !template.sectionXml.includes(el.dataset.formText!);
+  }
+  document.getElementById('student-grid')?.classList.toggle('is-no-class', !formHas('classNo'));
+
+  // 결석 종류: 보호자가 고르는 양식은 「신고 내용」 탭(기간 위)에, 담임이 적는 양식은 「담임 확인」 탭 맨 위에 둔다.
+  const typeFieldset = document.getElementById('absence-type-fieldset');
+  if (typeFieldset) {
+    if (guardianPicksType()) document.getElementById('period-fieldset')?.before(typeFieldset);
+    else document.getElementById('form-panel-teacher')?.prepend(typeFieldset);
+  }
+
+  // 증명서류를 고르는 칸 없이 이름만 적는 양식(고성중)은 「기타」가 아니라 그 칸 자체다.
+  const listed = formHas('evidenceDoctor') || formHas('evidencePharmacy');
+  const otherLabel = document.getElementById('evidence-other-label');
+  if (otherLabel) {
+    const mark = otherLabel.querySelector('[data-form-text]');
+    otherLabel.replaceChildren(...(mark ? [mark] : []), listed ? '기타' : '제출하는 서류');
+  }
+  input('evidenceOther').placeholder = listed ? '예: 진료비 영수증' : '예: 진료 확인서';
+
+  // 담임 확인 증명서류: 한 줄에 낱말이 늘어선 양식(굵은 밑줄로 표시)과 [ ] 칸에 표시하는 양식이 있다.
+  const wordList = onSameLine('teacherEvidence:진단서', 'teacherEvidence:처방전');
+  const hint = document.getElementById('teacher-evidence-hint');
+  if (hint) hint.hidden = !wordList;
+  const doctor = document.getElementById('teacher-evidence-doctor-label');
+  if (doctor) doctor.textContent = wordList || formHas('teacherEvidence:의견서') ? '진단서' : '진단서 · 의견서';
+  const pharmacy = document.getElementById('teacher-evidence-pharmacy-label');
+  if (pharmacy) pharmacy.textContent = wordList ? '처방전' : '처방전 · 약봉투';
+
+  // 확인방법 「기타」: 한 줄에 몰린 양식은 괄호가 좁아 몇 글자만 들어간다.
+  input('confirmOther').maxLength = onSameLine('confirmMethod:other', 'confirmMethod:phone') ? 6 : 30;
+
+  const school = findSchool(schoolId);
+  const footer = document.getElementById('footer-form');
+  if (footer && school) footer.textContent = `결석신고서 양식: ${school.name}`;
+  syncConditionalFields();
+}
+
+// ---------------------------------------------------------------------------
 // 브라우저 저장 (이 컴퓨터에만 — 어디로도 보내지 않는다)
 
 const STORAGE_PREFIX = 'absence-report-form:';
@@ -135,7 +235,7 @@ let daysManual = false;
 let roster: Student[] = [];
 
 function saveDraft(): void {
-  const draft: Draft = { values: readForm(), daysManual, queue };
+  const draft: Draft = { values: readRawForm(), daysManual, queue };
   saveJson(DRAFT_KEY, draft);
 }
 
@@ -273,6 +373,9 @@ function setupRoster(): void {
 // ---------------------------------------------------------------------------
 // 기간 · 일수
 
+/** 기간과 일수를 풀어 쓴 한 줄 (예: 12.7.(월)~12.8.(화) · 2일) — 일수 칸 옆과 미리보기 입력 창에 보여 준다. */
+let periodNote = '';
+
 function syncPeriod(changed?: 'startDate' | 'endDate'): void {
   const start = input('startDate');
   const end = input('endDate');
@@ -291,10 +394,12 @@ function syncPeriod(changed?: 'startDate' | 'endDate'): void {
   }
   daysHintEl.classList.toggle('is-manual', daysManual);
   if (!count) {
-    daysHintEl.textContent = start.value || end.value ? '' : '날짜를 고르면 일수를 자동으로 셉니다 (주말·공휴일 제외).';
+    periodNote = start.value || end.value ? '' : '날짜를 고르면 일수를 자동으로 셉니다 (주말·공휴일 제외).';
+    daysHintEl.textContent = periodNote;
     return;
   }
   const period = start.value === end.value ? shortDate(start.value) : `${shortDate(start.value)}~${shortDate(end.value)}`;
+  periodNote = `${period} · ${describeDayCount(count)}${daysManual ? ' · 일수는 직접 고침' : ''}`;
   daysHintEl.textContent = `${period} · ${describeDayCount(count)}`;
   if (daysManual) {
     daysHintEl.append(' · 직접 고침 ');
@@ -337,6 +442,44 @@ function setupPeriod(): void {
       daysManual = false;
       onFormChanged();
     });
+  }
+}
+
+/**
+ * 날짜 칸을 하루씩 옮긴다 (날짜 옆 −/+ 단추 · 미리보기 입력 창). 비어 있으면 오늘을 넣는다.
+ * 폼에 손으로 넣은 것과 똑같이 처리되도록 input 이벤트를 낸다.
+ */
+function stepDate(name: string, days: number): void {
+  const el = input(name);
+  const before = el.value;
+  el.value = before ? shiftDate(before, days) : todayValue();
+  // 하루짜리 결석이면 시작일을 옮길 때 종료일도 따라간다 — 「12월 7일 하루」를 「12월 8일 하루」로 옮기는 일이 가장 흔하다.
+  if (name === 'startDate' && before && input('endDate').value === before) input('endDate').value = el.value;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** 날짜 칸마다 하루 전(−)·하루 뒤(+) 단추를 붙인다. */
+function setupDateSteps(): void {
+  for (const el of formEl.querySelectorAll<HTMLInputElement>('input[type="date"]')) {
+    const label = el.closest('label');
+    const what = (label?.firstChild?.textContent ?? '').trim() || '날짜';
+    // 라벨 글자를 누르면 단추가 아니라 날짜 칸으로 가게 한다.
+    el.id ||= `field-${el.name}`;
+    if (label) label.htmlFor = el.id;
+    const wrap = document.createElement('span');
+    wrap.className = 'date-step';
+    el.replaceWith(wrap);
+    const button = (days: number, text: string, hint: string): HTMLButtonElement => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'date-step__button';
+      btn.textContent = text;
+      btn.title = el.name === 'startDate' ? `${hint} (하루짜리 결석이면 종료일도 함께)` : hint;
+      btn.setAttribute('aria-label', `${what} ${hint}`);
+      btn.addEventListener('click', () => stepDate(el.name, days));
+      return btn;
+    };
+    wrap.append(button(-1, '−', '하루 전'), el, button(1, '+', '하루 뒤'));
   }
 }
 
@@ -406,6 +549,15 @@ function setupChips(): void {
     input('teacherDate').value = input('submitDate').value;
     onFormChanged();
   });
+  // 보호자 쪽 증명서류도 마찬가지다 (「없음」 칸이 있는 양식).
+  for (const name of CHECK_FIELDS) {
+    input(name).addEventListener('change', () => {
+      if (!input(name).checked) return;
+      for (const other of CHECK_FIELDS) {
+        if (other !== name && (name === 'evidenceNone' || other === 'evidenceNone')) input(other).checked = false;
+      }
+    });
+  }
   // 담임 확인 증명서류: 「없음」은 다른 낱말과 함께 고르지 않는다.
   for (const box of radios('teacherEvidence')) {
     box.addEventListener('change', () => {
@@ -420,7 +572,7 @@ function setupChips(): void {
 function syncConditionalFields(): void {
   const otherMethod = radios('confirmMethod').find((el) => el.checked)?.value === 'other';
   const label = formEl.querySelector<HTMLElement>('[data-confirm-other]');
-  if (label) label.hidden = !otherMethod;
+  if (label) label.hidden = !otherMethod || !formHas('confirmMethod:other');
 }
 
 // ---------------------------------------------------------------------------
@@ -493,6 +645,8 @@ let template: AbsenceTemplate | null = null;
 let canvasView: CanvasView | null = null;
 let renderTimer = 0;
 let warnedMissing = false;
+/** 지금 쓰는 양식의 학교 (schools.ts 의 id) */
+let schoolId = DEFAULT_SCHOOL;
 /** 다음에 그린 뒤 미리보기를 이 순번의 신고서(쪽)로 옮긴다. 끝 쪽은 Infinity. */
 let scrollPreviewTo: number | null = null;
 
@@ -507,10 +661,11 @@ function outputRecords(): AbsenceValues[] {
   return queue.length > 0 && !hasStudent(current) ? [...queue] : [...queue, current];
 }
 
-function loadIntoPreview(records: AbsenceValues[]): void {
-  if (!wasm || !template) return;
-  const { bytes, missing, shrunk, overflow } = buildHwpx(template, records, { mode: 'preview' });
-  wasm.loadDocument(bytes, 'absence-report.hwpx');
+/** 신고서들을 엔진에 올린다. 돌려주는 것은 눌러 고칠 수 있는 자리(미리보기에서 바로 고치기에 쓴다). */
+function loadIntoPreview(records: AbsenceValues[]): FillSpot[] {
+  if (!wasm || !template) return [];
+  const { bytes, missing, shrunk, overflow, spots } = buildHwpx(template, records, { mode: 'preview' });
+  wasm.loadDocument(bytes, `${schoolId}.hwpx`);
   if (missing.length > 0 && !warnedMissing) {
     warnedMissing = true;
     const labels = missing.map(fieldLabel).join(', ');
@@ -533,6 +688,7 @@ function loadIntoPreview(records: AbsenceValues[]): void {
     pageWarningEl.classList.add('is-note');
     pageWarningEl.textContent = `${describe(shrunk)} 칸은 글이 길어 글자 크기를 줄여 칸에 맞췄습니다.`;
   }
+  return spots;
 }
 
 function fitPreviewZoom(): void {
@@ -549,13 +705,15 @@ function renderNow(): void {
   window.clearTimeout(renderTimer);
   if (!wasm || !template) return;
   try {
-    loadIntoPreview(previewRecords());
+    const records = previewRecords();
+    const spots = loadIntoPreview(records);
     if (!canvasView) {
       canvasView = mountPreview(previewContainer, wasm);
       fitPreviewZoom();
     } else {
       redrawPreview();
     }
+    placeSpots(spots, records.length - 1);
     if (scrollPreviewTo !== null) {
       const page = Math.max(0, Math.min(scrollPreviewTo, wasm.pageCount - 1));
       scrollPreviewTo = null;
@@ -577,8 +735,229 @@ function onFormChanged(): void {
   renderRecents();
   renderQueue();
   saveDraft();
+  previewEdit?.refresh();
   window.clearTimeout(renderTimer);
   renderTimer = window.setTimeout(renderNow, 120);
+}
+
+// ---------------------------------------------------------------------------
+// 미리보기에서 바로 고치기 — 양식의 칸을 누르면 표시를 바꾸거나 작은 입력 창을 연다. 값은 언제나 폼에 있다.
+
+let previewEdit: PreviewEdit | null = null;
+const HINTS_KEY = `${STORAGE_PREFIX}spot-hints:v1`;
+
+interface EditGroup {
+  /** 양식에 따라 이름이 달라지는 칸은 함수로 준다 */
+  title: string | (() => string);
+  fields: Array<{ name: string; label: string; unit?: string; size?: 'short' | 'wide' }>;
+  note?: () => string;
+  choices?: () => EditChoice[];
+}
+
+/** 폼에 있는 단추들을 입력 창의 고르기 단추로 비춘다 — 누르면 폼의 그 단추를 누른 것과 같다. */
+function mirrorButtons(buttons: Iterable<HTMLButtonElement>): EditChoice[] {
+  return [...buttons].map((button) => ({
+    // 명단 칩은 번호와 이름이 따로 들어 있다 — 붙지 않게 띄어 잇는다.
+    label: [...button.childNodes].map((node) => (node.textContent ?? '').trim()).filter(Boolean).join(' '),
+    title: button.title || undefined,
+    active: button.classList.contains('is-active'),
+    pick: () => button.click(),
+  }));
+}
+
+const formButtons = (selector: string): EditChoice[] => mirrorButtons(formEl.querySelectorAll<HTMLButtonElement>(selector));
+
+/** 입력 창 하나에 함께 여는 칸들. */
+const EDIT_GROUPS: Record<string, EditGroup> = {
+  student: {
+    title: '학생',
+    fields: [
+      { name: 'grade', label: '학년', size: 'short' }, { name: 'classNo', label: '반', size: 'short' },
+      { name: 'number', label: '번호', size: 'short' }, { name: 'studentName', label: '성명' },
+    ],
+    note: () => (roster.length > 0 ? '' : '「명단 · 설정」 탭에 명단을 넣어 두면 여기서 학생을 눌러 고릅니다.'),
+    choices: () => mirrorButtons(rosterChipsEl.querySelectorAll<HTMLButtonElement>('button')),
+  },
+  period: {
+    title: '결석 기간',
+    fields: [
+      { name: 'startDate', label: '시작일' }, { name: 'endDate', label: '종료일' },
+      { name: 'days', label: '일수', unit: '일간', size: 'short' },
+    ],
+    note: () => periodNote,
+    choices: () => formButtons('[data-date-shortcut]'),
+  },
+  reason: {
+    title: '결석내용 (병명 또는 사유)',
+    fields: [{ name: 'reason', label: '결석내용', size: 'wide' }],
+    choices: () => mirrorButtons(reasonChipsEl.querySelectorAll<HTMLButtonElement>('button')),
+  },
+  evidenceOther: {
+    title: () => (formHas('evidenceDoctor') || formHas('evidencePharmacy') ? '증명서류 — 기타' : '증명서류'),
+    fields: [{ name: 'evidenceOther', label: '증명서류', size: 'wide' }],
+  },
+  submitDate: {
+    title: '제출일',
+    fields: [{ name: 'submitDate', label: '제출일' }],
+    choices: () => formButtons('[data-set-today="submitDate"]'),
+  },
+  guardianName: {
+    title: '보호자(법정대리인) 성명',
+    fields: [{ name: 'guardianName', label: '성명', size: 'wide' }],
+    note: () => '비워 두면 인쇄한 뒤 손으로 적습니다.',
+  },
+  schoolName: { title: '학교 이름', fields: [{ name: 'schoolName', label: '학교 이름', size: 'wide' }] },
+  teacherEvidenceOther: {
+    title: '담임 확인 증명서류 — 기타',
+    fields: [{ name: 'teacherEvidenceOther', label: '기타 증명서류', size: 'wide' }],
+  },
+  confirmOther: {
+    title: '확인방법 — 기타',
+    fields: [{ name: 'confirmOther', label: '기타 방법', size: 'wide' }],
+    choices: () => [{ label: '표시 지우기', title: '확인방법 표시를 지웁니다', closes: true, pick: () => pickRadio('confirmMethod', '') }],
+  },
+  confirm: {
+    title: '확인한 때 · 대화자',
+    fields: [
+      { name: 'confirmDate', label: '확인한 날' }, { name: 'confirmHour', label: '시각', unit: '시', size: 'short' },
+      { name: 'confirmPerson', label: '대화자 (학생과의 관계)' },
+    ],
+    choices: () => formButtons('[data-fill="confirmPerson"]'),
+  },
+  issue: {
+    title: '증명서류 발행',
+    fields: [{ name: 'issueDate', label: '발행일' }, { name: 'issuer', label: '발행기관' }],
+  },
+  teacherDate: {
+    title: '확인일',
+    fields: [{ name: 'teacherDate', label: '확인일' }],
+    choices: () => [...formButtons('[data-set-today="teacherDate"]'), ...formButtons('#btn-teacher-date-same')],
+  },
+  teacherName: { title: '학급 담임 성명', fields: [{ name: 'teacherName', label: '성명', size: 'wide' }] },
+  teacherOpinion: {
+    title: '담임의견',
+    fields: [{ name: 'teacherOpinion', label: '담임의견', size: 'wide' }],
+    note: () => '필요할 때만 적습니다.',
+  },
+};
+
+const groupTitle = (group: EditGroup): string => (typeof group.title === 'function' ? group.title() : group.title);
+
+/** 양식의 자리(채우기 코드가 붙인 이름) → 여는 입력 창과 처음 커서를 둘 칸. */
+const SPOT_EDITS: Record<string, [group: string, focus: string]> = {
+  grade: ['student', 'grade'], classNo: ['student', 'classNo'], number: ['student', 'number'], studentName: ['student', 'studentName'],
+  startDate: ['period', 'startDate'], endDate: ['period', 'endDate'], days: ['period', 'days'],
+  reason: ['reason', 'reason'], evidenceOther: ['evidenceOther', 'evidenceOther'],
+  submitDate: ['submitDate', 'submitDate'], guardianName: ['guardianName', 'guardianName'], schoolName: ['schoolName', 'schoolName'],
+  teacherEvidenceOther: ['teacherEvidenceOther', 'teacherEvidenceOther'],
+  'confirmMethod:other': ['confirmOther', 'confirmOther'], confirmOther: ['confirmOther', 'confirmOther'],
+  teacherOpinion: ['teacherOpinion', 'teacherOpinion'],
+  confirmDate: ['confirm', 'confirmDate'], confirmHour: ['confirm', 'confirmHour'], confirmPerson: ['confirm', 'confirmPerson'],
+  issueDate: ['issue', 'issueDate'], issuer: ['issue', 'issuer'],
+  teacherDate: ['teacherDate', 'teacherDate'], teacherName: ['teacherName', 'teacherName'],
+};
+
+/** 폼에 손으로 넣은 것과 똑같이 처리되게 알린다. */
+function announce(el: HTMLElement): void {
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function pickRadio(name: string, value: string): void {
+  const options = radios(name);
+  const match = options.find((el) => el.value === value) ?? options[0];
+  for (const el of options) el.checked = el === match;
+  announce(match);
+}
+
+/** 자리가 가리키는 폼의 고르기 칸 (라디오·체크). 입력 칸이면 null. */
+function choiceControl(key: string): HTMLInputElement | null {
+  const [name, value] = key.split(':');
+  if (value !== undefined) return radios(name).find((el) => el.value === value) ?? null;
+  return (CHECK_FIELDS as readonly string[]).includes(name) ? input(name) : null;
+}
+
+function describeSpot(key: string): SpotInfo | null {
+  const control = choiceControl(key);
+  if (control) {
+    const option = (control.closest('label')?.textContent ?? control.value).trim();
+    const group = control.closest('[role="radiogroup"]')?.getAttribute('aria-label')
+      ?? (control.closest('fieldset')?.querySelector('legend')?.textContent ?? '').trim();
+    return { label: group ? `${group}: ${option}` : option, kind: 'choice', on: control.checked };
+  }
+  const edit = SPOT_EDITS[key];
+  const field = edit && EDIT_GROUPS[edit[0]].fields.find((item) => item.name === edit[1]);
+  if (!field) return null;
+  const group = EDIT_GROUPS[edit[0]];
+  return {
+    label: group.fields.length > 1 ? `${groupTitle(group)} — ${field.label}` : groupTitle(group),
+    kind: 'input',
+    empty: input(field.name).value.trim() === '',
+  };
+}
+
+/** 그 칸이 든 탭을 연다 — 미리보기에서 고친 것이 폼의 어디인지 보이게. */
+function revealField(el: HTMLElement): void {
+  const panel = el.closest<HTMLElement>('.form-tab-panel');
+  if (!panel?.hidden) return;
+  formEl.querySelector<HTMLButtonElement>(`[data-form-tab][aria-controls="${panel.id}"]`)?.click();
+}
+
+function activateSpot(key: string): EditSpec | null {
+  const control = choiceControl(key);
+  const edit = SPOT_EDITS[key];
+  if (control) {
+    revealField(control);
+    if (control.type === 'radio') {
+      // 고른 것을 다시 누르면 표시를 지운다. 「기타 ( )」는 적을 것이 있어 입력 창을 연다.
+      if (!control.checked) pickRadio(control.name, control.value);
+      else if (!edit) pickRadio(control.name, '');
+    } else {
+      control.checked = !control.checked;
+      // 「없음」은 다른 낱말과 함께 고르지 않는다 — 폼의 change 처리가 맡는다.
+      control.dispatchEvent(new Event('change', { bubbles: true }));
+      announce(control);
+    }
+  }
+  if (!edit) return null;
+  const group = EDIT_GROUPS[edit[0]];
+  revealField(input(edit[1]));
+  return {
+    title: groupTitle(group),
+    focus: edit[1],
+    note: group.note,
+    choices: group.choices,
+    fields: group.fields.map((field) => {
+      const source = input(field.name);
+      return { ...field, source, step: source.type === 'date' ? (days: number) => stepDate(field.name, days) : undefined };
+    }),
+  };
+}
+
+/** 미리보기를 그린 뒤: 지금 적는 신고서(record 번째 장)의 칸 자리를 엔진에 물어 누를 수 있게 놓는다. */
+function placeSpots(spots: FillSpot[], record: number): void {
+  if (!wasm || !canvasView || !previewEdit) return;
+  try {
+    previewEdit.setRegions(locateSpots(wasm, spots, record), canvasView);
+  } catch (err) {
+    // 자리를 못 구해도 폼으로는 그대로 쓸 수 있다.
+    console.warn('[absence-form] 미리보기의 누르는 자리를 놓지 못했습니다:', err);
+    previewEdit.setRegions([], canvasView);
+  }
+}
+
+function setupPreviewEditing(): void {
+  previewEdit = setupPreviewEdit(previewContainer, { describe: describeSpot, activate: activateSpot });
+  const toggle = document.getElementById('btn-spot-hints') as HTMLButtonElement | null;
+  const apply = (visible: boolean): void => {
+    previewEdit?.setHints(visible);
+    toggle?.setAttribute('aria-pressed', String(visible));
+  };
+  apply(loadJson<boolean>(HINTS_KEY) !== false);
+  toggle?.addEventListener('click', () => {
+    const visible = toggle.getAttribute('aria-pressed') !== 'true';
+    apply(visible);
+    saveJson(HINTS_KEY, visible);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -590,15 +969,17 @@ function setupSigning(): void {
   signPanel = setupSignPanel({
     values: readForm,
     queue: () => queue,
+    shareOptions: () => ({ absenceType: guardianPicksType() }),
     setSign(png, name) {
       input('guardianSign').value = png;
       if (name !== undefined) input('guardianName').value = name;
     },
     loadReport(report: SharedReport, signature: SignedRecord | null) {
-      const current = readForm();
-      // 학교 이름은 지금 설정을 따르고, 담임 확인 칸은 그대로 둔다.
+      const current = readRawForm();
+      // 학교 이름은 지금 설정을 따르고, 담임 확인 칸은 그대로 둔다 (결석 종류는 보호자가 고르는 양식에서만 요청에 들어 있다).
+      const { absenceType, ...shared } = report;
       writeForm({
-        ...current, ...report, schoolName: current.schoolName,
+        ...current, ...shared, ...(guardianPicksType() ? { absenceType } : {}), schoolName: current.schoolName,
         guardianName: signature?.name ?? report.guardianName, guardianSign: signature?.png ?? '',
       });
       daysManual = report.days !== String(countSchoolDays(report.startDate, report.endDate)?.days ?? '');
@@ -754,6 +1135,92 @@ function setupActions(): void {
 }
 
 // ---------------------------------------------------------------------------
+// 학교 양식 고르기
+
+const SCHOOL_KEY = `${STORAGE_PREFIX}school:v1`;
+/** 한 번 받은 양식 파일 — 학교를 오가도 다시 받지 않는다 */
+const templateFiles = new Map<string, Uint8Array>();
+
+async function fetchSchoolTemplate(id: string): Promise<Uint8Array> {
+  let bytes = templateFiles.get(id);
+  if (!bytes) {
+    bytes = await fetchTemplateBytes(`${import.meta.env.BASE_URL}${templatePath(id)}`);
+    templateFiles.set(id, bytes);
+  }
+  return bytes;
+}
+
+/** 주소에 ?school=… 로 학교를 정해 두었으면 그 학교 (학교 누리집에 걸어 두는 링크용). */
+function askedSchool(): string | null {
+  try {
+    return findSchool(new URLSearchParams(window.location.search).get('school'))?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 그 학교의 양식을 연다 — 화면의 칸을 양식에 맞추고, 엔진이 그 양식의 글꼴을 받게 한다.
+ * rename: 학교 이름 칸도 그 학교로 바꾼다 (학교를 바꿀 때). 아니면 비어 있을 때만 채운다.
+ */
+async function openSchool(id: string, bytes: Uint8Array, rename: boolean): Promise<void> {
+  const opened = openTemplate(bytes);
+  // 양식이 쓰는 글꼴을 마저 받은 뒤 그린다 (글자 폭을 재서 자리를 잡으므로 글꼴이 먼저 와 있어야 한다).
+  if (wasm) {
+    const info = wasm.loadDocument(bytes, `${id}.hwpx`);
+    await preloadFonts(info.fontsUsed ?? []);
+  }
+  const before = template?.schoolName ?? '';
+  template = opened;
+  schoolId = id;
+  warnedMissing = false;
+  schoolSelectEl.value = id;
+  saveJson(SCHOOL_KEY, id);
+  const name = opened.schoolName || findSchool(id)?.name || '';
+  if (rename || !input('schoolName').value.trim()) input('schoolName').value = name;
+  // 「√표를 합니다」라고 적힌 양식은 표시 기호도 √ 로 맞춘다 (설정 탭에서 바꿀 수 있다).
+  if (rename) {
+    const mark = opened.sectionXml.includes('√표') ? '√' : DEFAULT_MARK;
+    for (const el of radios('mark')) el.checked = el.value === mark;
+  }
+  // 모아 둔 신고서도 앞 학교 이름 그대로면 따라 바꾼다 — 새 양식에 옛 학교 이름이 찍히지 않게.
+  if (rename && before && before !== name) {
+    queue = queue.map((record) => (record.schoolName === before ? { ...record, schoolName: name } : record));
+  }
+  applyTemplateFeatures();
+}
+
+async function switchSchool(id: string): Promise<void> {
+  const school = findSchool(id);
+  if (!school || school.id === schoolId) return;
+  setStatus(`${school.name} 양식을 불러오는 중...`, false, true);
+  await openSchool(school.id, await fetchSchoolTemplate(school.id), true);
+  previewEdit?.close();
+  scrollPreviewTo = Infinity;
+  onFormChanged();
+  setStatus(`${school.name} 양식으로 바꿨습니다. 이 양식에 없는 칸은 입력 폼에서 감췄습니다.`);
+}
+
+function setupSchoolSelect(): void {
+  schoolSelectEl.replaceChildren(...SCHOOLS.map((school) => new Option(school.name, school.id)));
+  schoolSelectEl.value = schoolId;
+  // 양식을 다 받기 전에는 바꾸지 못하게 둔다 (initialize 가 푼다).
+  schoolSelectEl.disabled = true;
+  schoolSelectEl.addEventListener('change', () => {
+    schoolSelectEl.disabled = true;
+    switchSchool(schoolSelectEl.value)
+      .catch((err) => {
+        console.error('[absence-form] 양식 바꾸기 실패:', err);
+        setStatus(`양식을 바꾸지 못했습니다: ${describeError(err)}`, true);
+      })
+      .finally(() => {
+        schoolSelectEl.value = schoolId;
+        schoolSelectEl.disabled = false;
+      });
+  });
+}
+
+// ---------------------------------------------------------------------------
 // 시작
 
 function restoreDraft(): void {
@@ -770,17 +1237,24 @@ function restoreDraft(): void {
 async function initialize(): Promise<void> {
   setStatus('양식을 불러오는 중...', false, true);
   registerFontFaces();
+  // 처음 쓸 학교: 주소의 ?school= → 지난번에 고른 학교 → 기본 학교.
+  const remembered = findSchool(loadJson<string>(SCHOOL_KEY))?.id ?? null;
+  const asked = askedSchool();
+  schoolId = asked ?? remembered ?? DEFAULT_SCHOOL;
+  setupSchoolSelect();
   setupTabs();
   setupPanelToggle();
   setupRoster();
   setupChips();
   restoreDraft();
   setupPeriod();
+  setupDateSteps();
   setupActions();
   setupSigning();
+  setupPreviewEditing();
   // 폼 어디든 값이 바뀌면 미리보기를 다시 그린다 (명단 글상자는 폼 값이 아니다).
   formEl.addEventListener('input', (event) => {
-    if (event.target !== rosterTextEl) onFormChanged();
+    if (event.target !== rosterTextEl && event.target !== schoolSelectEl) onFormChanged();
   });
   formEl.addEventListener('submit', (event) => event.preventDefault());
   syncPeriod();
@@ -791,22 +1265,17 @@ async function initialize(): Promise<void> {
   renderQueue();
 
   // 글꼴·엔진·양식을 한꺼번에 받는다 — 차례로 받으면 그 합만큼 첫 화면이 늦다.
-  const templateUrl = `${import.meta.env.BASE_URL}templates/absence-report.hwpx`;
   const [bridge, templateBytes] = await Promise.all([
     createWasmBridge(),
-    fetchTemplateBytes(templateUrl),
+    fetchSchoolTemplate(schoolId),
     preloadFonts(),
   ]);
   wasm = bridge;
-  template = openTemplate(templateBytes);
-  if (!input('schoolName').value && template.schoolName) {
-    input('schoolName').value = template.schoolName;
-    saveDraft();
-  }
-
-  // 양식이 쓰는 글꼴을 마저 받은 뒤 그린다 (글자 폭을 재서 자리를 잡으므로 글꼴이 먼저 와 있어야 한다).
-  const info = wasm.loadDocument(templateBytes, 'absence-report.hwpx');
-  await preloadFonts(info.fontsUsed ?? []);
+  // 주소로 다른 학교를 정해 들어왔으면 학교를 바꾼 것으로 본다 (학교 이름 칸도 그 학교로).
+  await openSchool(schoolId, templateBytes, asked !== null && asked !== (remembered ?? DEFAULT_SCHOOL));
+  schoolSelectEl.disabled = false;
+  signPanel?.sync();
+  saveDraft();
   renderNow();
 
   let resizeTimer = 0;
@@ -814,7 +1283,7 @@ async function initialize(): Promise<void> {
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(fitPreviewZoom, 150);
   });
-  setStatus('준비되었습니다. 학생·기간·사유를 넣으면 양식에 바로 채워집니다.');
+  setStatus('준비되었습니다. 입력 폼에 적거나, 양식의 칸을 눌러 바로 고칠 수 있습니다.');
 }
 
 initialize().catch((err) => {

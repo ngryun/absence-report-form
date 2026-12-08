@@ -2,8 +2,8 @@
  * 결석신고서 양식(HWPX) 꾸러미 — 양식 파일을 풀어 두었다가, 입력값을 채운 새 HWPX 를 만든다.
  * 브라우저 API 를 쓰지 않는다 (테스트에서 Node 로 그대로 돌린다).
  */
-import { fillAbsenceReport, sectionPlainText, templateSchoolName } from './absence-fill.ts';
-import type { AbsenceValues, FieldNote, FillMode } from './absence-fill.ts';
+import { emptyValues, fillAbsenceReport, sectionPlainText, templateSchoolName } from './absence-fill.ts';
+import type { AbsenceValues, FieldNote, FillMode, FillSpot } from './absence-fill.ts';
 import { bytesToText, readZip, textToBytes, writeZip } from './hwpx-zip.ts';
 import type { ZipEntry } from './hwpx-zip.ts';
 
@@ -19,6 +19,12 @@ export interface AbsenceTemplate {
   headerXml: string;
   /** 양식에 적혀 있는 학교 이름 (학교 이름 칸의 기본값) */
   schoolName: string;
+  /** 빈 양식의 자리들 (문서 순서) — 학교마다 있는 칸이 다르다. */
+  spots: FillSpot[];
+  /** 이 양식에 있는 자리의 이름들. 화면은 여기 없는 칸을 감춘다. */
+  keys: ReadonlySet<string>;
+  /** 그 가운데 보호자가 적는 부분(「○○학교장 귀하」까지)에 있는 것 */
+  guardianKeys: ReadonlySet<string>;
 }
 
 export function openTemplate(bytes: Uint8Array): AbsenceTemplate {
@@ -30,13 +36,19 @@ export function openTemplate(bytes: Uint8Array): AbsenceTemplate {
   };
   const sectionXml = bytesToText(find(SECTION_PATH).data);
   const headerXml = bytesToText(find(HEADER_PATH).data);
-  return { entries, sectionXml, headerXml, schoolName: templateSchoolName(sectionXml) };
+  const { spots } = fillAbsenceReport(sectionXml, headerXml, [emptyValues()], 'file');
+  const school = spots.findIndex((spot) => spot.key === 'schoolName');
+  return {
+    entries, sectionXml, headerXml, schoolName: templateSchoolName(sectionXml), spots,
+    keys: new Set(spots.map((spot) => spot.key)),
+    guardianKeys: new Set(spots.slice(0, school < 0 ? spots.length : school + 1).map((spot) => spot.key)),
+  };
 }
 
 export interface BuildOptions {
   /** preview: 화면 미리보기 엔진용 (압축 없이 빨리 만든다) · file: 내려받아 한글에서 열 파일. 기본 file. */
   mode?: FillMode;
-  /** 파일 탐색기 미리보기에 쓸 첫 쪽 그림 (PNG). null 이면 미리보기 그림을 뺀다 — 빈 양식 그림이 남지 않게. 안 주면 양식의 그림 그대로. */
+  /** 파일 탐색기 미리보기에 쓸 첫 쪽 그림 (PNG). null 이면 미리보기 그림을 뺀다 — 빈 양식 그림이 남지 않게. 안 주면 양식의 그림 그대로(없는 양식도 있다). */
   previewPng?: Uint8Array | null;
 }
 
@@ -48,6 +60,8 @@ export interface BuildResult {
   shrunk: FieldNote[];
   /** 줄여도 넘쳐 표가 늘어나는 곳 — 한글에서 열면 다음 쪽으로 밀릴 수 있다 */
   overflow: FieldNote[];
+  /** 미리보기에서 눌러 고칠 수 있는 자리 */
+  spots: FillSpot[];
 }
 
 /** 신고서(여러 장이면 한 장씩 쪽을 나눠)를 채운 HWPX 파일을 만든다. */
@@ -68,11 +82,16 @@ export function buildHwpx(template: AbsenceTemplate, records: AbsenceValues[], o
       entries.push({ ...entry, data: textToBytes(bytesToText(entry.data).replace('</opf:manifest>', `${items}</opf:manifest>`)) });
     } else entries.push(entry);
   }
+  // 미리보기 그림이 없는 양식(여러 서식이 든 파일에서 결석신고서만 남긴 것)에도 새 그림은 싣는다.
+  if (options.previewPng && !template.entries.some((entry) => entry.name === PREVIEW_IMAGE_PATH)) {
+    entries.push({ name: PREVIEW_IMAGE_PATH, data: options.previewPng, stored: true });
+  }
   for (const image of filled.images) entries.push({ name: `BinData/${image.id}.png`, data: image.data, stored: true });
   return {
     bytes: writeZip(entries, { compress: mode === 'file' }),
     missing: filled.missing,
     shrunk: filled.shrunk,
     overflow: filled.overflow,
+    spots: filled.spots,
   };
 }

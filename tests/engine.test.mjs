@@ -9,6 +9,7 @@ import { initSync, HwpDocument } from '@rhwp/core';
 import { buildHwpx } from '../src/absence-document.ts';
 import { emptyValues } from '../src/absence-fill.ts';
 import { readZip } from '../src/hwpx-zip.ts';
+import { locateSpots } from '../src/preview-spots.ts';
 import { LONG_REASON, sampleValues, signatureBase64, signaturePng, template, templateBytes } from './helpers.mjs';
 
 initSync({ module: readFileSync(new URL('../node_modules/@rhwp/core/rhwp_bg.wasm', import.meta.url)) });
@@ -110,4 +111,64 @@ test('파일용은 압축하고, 미리보기 그림을 바꾸거나 뺄 수 있
   const file = buildHwpx(template, [sampleValues()], { mode: 'file' }).bytes;
   const preview = buildHwpx(template, [sampleValues()], { mode: 'preview' }).bytes;
   assert.ok(file.length < preview.length / 1.5, '파일용이 미리보기용보다 훨씬 작다');
+});
+
+/** 브라우저의 WasmBridge 와 같은 모양으로 엔진 문서를 감싼다 (JSON 을 풀어 준다). */
+const spotEngine = (doc) => ({
+  get pageCount() { return doc.pageCount(); },
+  getPageControlLayout: (page) => JSON.parse(doc.getPageControlLayout(page)),
+  getCellParagraphCountByPath: (sec, para, path) => doc.getCellParagraphCountByPath(sec, para, path),
+  getCellParagraphLengthByPath: (sec, para, path) => doc.getCellParagraphLengthByPath(sec, para, path),
+  getTextInCellByPath: (sec, para, path, offset, count) => doc.getTextInCellByPath(sec, para, path, offset, count),
+  getCursorRectByPath: (sec, para, path, offset) => JSON.parse(doc.getCursorRectByPath(sec, para, path, offset)),
+});
+
+test('미리보기에서 눌러 고칠 자리를 모두 쪽 안에서 찾는다 — 채운 양식 · 빈 양식 · 여러 장의 마지막 장', () => {
+  for (const [name, records] of [['채운 양식', [sampleValues()]], ['빈 양식', [emptyValues()]], ['두 장', [sampleValues(), emptyValues()]]]) {
+    const built = buildHwpx(template, records, { mode: 'preview' });
+    const doc = new HwpDocument(built.bytes);
+    try {
+      const record = records.length - 1;
+      const wanted = built.spots.filter((spot) => spot.record === record).map((spot) => spot.key);
+      const regions = locateSpots(spotEngine(doc), built.spots, record);
+      assert.deepEqual(regions.map((region) => region.key), wanted, name);
+      const page = JSON.parse(doc.getPageInfo(record));
+      for (const region of regions) {
+        assert.equal(region.pageIndex, record, `${name} ${region.key}: 그 신고서의 쪽에 있다`);
+        assert.ok(region.x >= 0 && region.y >= 0 && region.x + region.width <= page.width && region.y + region.height <= page.height, `${name} ${region.key}: 쪽 안에 있다`);
+        assert.ok(region.width >= 20 && region.height >= 12 && region.height <= 60, `${name} ${region.key}: 누를 만한 크기다 (${region.width}×${region.height})`);
+      }
+    } finally {
+      doc.free();
+    }
+  }
+});
+
+test('눌러 고칠 자리는 글자가 놓인 곳과 맞는다 — 줄 순서 · 한 줄 안의 순서 · 칸 전체', () => {
+  const built = buildHwpx(template, [sampleValues()], { mode: 'preview' });
+  const doc = new HwpDocument(built.bytes);
+  try {
+    const at = Object.fromEntries(locateSpots(spotEngine(doc), built.spots, 0).map((region) => [region.key, region]));
+    const right = (region) => region.x + region.width;
+    // 위에서 아래로: 학생 → 기간 → 결석내용 → 증명서류 → 제출일 → 보호자 → 학교 → 담임 확인 → 담임
+    const order = ['grade', 'studentName', 'timing:before', 'startDate', 'endDate', 'reason', 'evidenceDoctor', 'evidencePharmacy',
+      'evidenceOther', 'disposal:return', 'submitDate', 'guardianName', 'schoolName', 'absenceType:illness', 'teacherEvidence:진단서',
+      'confirmMethod:phone', 'confirmDate', 'issueDate', 'teacherDate', 'teacherName'];
+    for (let i = 1; i < order.length; i += 1) assert.ok(at[order[i - 1]].y < at[order[i]].y, `${order[i - 1]} 이(가) ${order[i]} 보다 위에 있다`);
+    // 한 줄 안에서는 왼쪽에서 오른쪽으로, 서로 크게 겹치지 않는다 (가장자리 여유만큼만).
+    for (const row of [['grade', 'classNo', 'number'], ['timing:before', 'timing:after'], ['endDate', 'days'], ['disposal:return', 'disposal:shred'],
+      ['absenceType:illness', 'absenceType:unexcused', 'absenceType:other', 'absenceType:excused'],
+      ['teacherEvidence:진단서', 'teacherEvidence:의견서', 'teacherEvidence:처방전', 'teacherEvidenceOther', 'teacherEvidence:없음'],
+      ['confirmMethod:phone', 'confirmMethod:visit', 'confirmMethod:other'], ['confirmDate', 'confirmHour', 'confirmPerson'], ['issueDate', 'issuer']]) {
+      for (let i = 1; i < row.length; i += 1) {
+        assert.ok(Math.abs(at[row[i - 1]].y - at[row[i]].y) < 2, `${row[i - 1]} 와(과) ${row[i]} 은(는) 같은 줄이다`);
+        assert.ok(right(at[row[i - 1]]) <= at[row[i]].x + 8, `${row[i - 1]} 이(가) ${row[i]} 의 왼쪽에 있다`);
+      }
+    }
+    // 결석내용·증명서류 줄은 글이 짧아도 칸 너비만큼 넓게 누를 수 있다.
+    for (const key of ['reason', 'evidenceDoctor', 'evidencePharmacy', 'evidenceOther']) assert.ok(at[key].width > 400, `${key} 는 칸 너비만큼 넓다`);
+    assert.ok(at.reason.height > 30, '결석내용은 칸 전체다');
+  } finally {
+    doc.free();
+  }
 });

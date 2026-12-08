@@ -39,7 +39,10 @@ test('날짜 나누기', () => {
 });
 
 test('양식의 모든 칸을 찾는다', () => {
-  assert.deepEqual(fill(sampleValues()).missing, []);
+  const result = fill(sampleValues());
+  assert.deepEqual(result.missing, []);
+  // 간성초 양식에는 「증명서류 없음」「담임의견」 칸만 없다.
+  assert.deepEqual(Object.keys(FIELD_LABELS).filter((key) => !result.fields.includes(key)), ['evidenceNone', 'teacherOpinion']);
   assert.equal(templateSchoolName(template.sectionXml), '간성초등학교');
 });
 
@@ -170,19 +173,21 @@ test('결석내용이 한 줄을 넘으면 글자를 줄여 한 줄에 넣는다
 test('더 길면 칸 높이가 허락하는 두 줄까지 쓴다 — 미리보기용은 줄 정보를 계산해 적고, 파일용은 빼서 한글이 계산하게 한다', () => {
   const preview = fill(sampleValues({ reason: LONG_REASON }), 'preview');
   const info = paraInfo(preview, '독감');
-  assert.equal(info.height, 900, '9pt');
+  assert.equal(info.height, 1000, '10pt');
   assert.equal(info.segs.length, 2, '두 줄');
   assert.deepEqual([info.segs[0].textpos, info.segs[0].vertpos], [0, 0]);
-  assert.equal(info.segs[1].vertpos, 900 + 540, '둘째 줄은 줄 높이(900) + 줄 간격(160% → 540) 아래');
+  assert.equal(info.segs[1].vertpos, 1000 + 600, '둘째 줄은 줄 높이(1000) + 줄 간격(160% → 600) 아래');
   // 낱말(어절) 단위로 넘긴다 — 둘째 줄은 낱말의 첫 글자에서 시작한다.
   assert.equal(LONG_REASON[info.segs[1].textpos - 1], ' ');
-  // 두 줄의 높이(마지막 줄 간격까지 쳐도)가 칸에 남는 높이 안이다: 칸 3080 − 여백 282, 봐주는 범위 100.
-  assert.ok(2 * (900 + 540) <= 3080 - 282 + 100);
+  // 두 줄의 높이(둘째 줄의 끝까지 — 한글은 마지막 줄 아래의 줄 간격을 칸 높이에 넣지 않는다)가 칸 안이다: 칸 3080 − 여백 282.
+  assert.ok((1000 + 600) + 1000 <= 3080 - 282);
+  // 11pt 그대로면 두 줄이 칸을 넘는다.
+  assert.ok((1100 + 660) + 1100 > 3080 - 282);
   assert.deepEqual(preview.overflow, []);
 
   const file = fill(sampleValues({ reason: LONG_REASON }), 'file');
   assert.equal(paraInfo(file, '독감').hasLineseg, false);
-  assert.equal(paraInfo(file, '독감').height, 900);
+  assert.equal(paraInfo(file, '독감').height, 1000);
 });
 
 test('두 줄에도 안 들어가면 더 줄이고(7.5pt), 그래도 넘치면 알린다', () => {
@@ -315,6 +320,59 @@ test('보호자 서명 그림: 여러 장이면 장마다 제 그림을 가리�
   // 세 번째 장의 그림은 세 번째 장(두 번째 쪽 나눔 뒤)에 있다
   assert.ok(result.sectionXml.indexOf(found[1]) > result.sectionXml.lastIndexOf('pageBreak="1"'));
   assert.deepEqual(result.missing, []);
+});
+
+test('눌러 고칠 자리: 채운 뒤의 글자에서 칸마다 제자리를 가리킨다', () => {
+  const { spots } = fill(sampleValues());
+  const at = Object.fromEntries(spots.map((spot) => [spot.key, spot.text.slice(spot.start, spot.end)]));
+  assert.equal(new Set(spots.map((spot) => spot.key)).size, spots.length, '자리 이름은 겹치지 않는다');
+  assert.equal(at.grade, '제  3  학년');
+  assert.equal(at.classNo.trim(), '2  반');
+  assert.equal(at.number.trim(), '15 번');
+  assert.match(at.studentName, /^성\s+명\s+홍길동$/);
+  assert.equal(at['timing:before'], '하고자');
+  assert.equal(at['timing:after'], '하였으므로');
+  assert.match(at.startDate, /^2026 년\s+12 월\s+7\s+일부터$/);
+  assert.match(at.endDate.trim(), /^2026 년\s+12 월\s+8\s+일까지$/);
+  assert.match(at.days, /^\(\s+2\s+일간\)$/);
+  assert.equal(at.reason, '감기');
+  assert.match(at.evidenceDoctor, /^㈎ 의사진단서.*\(\s+○\s+\)$/);
+  assert.match(at.evidencePharmacy, /^㈏ 병원처방전 또는 약봉투 \(\s+\)$/);
+  assert.match(at.evidenceOther, /^㈐ 기타 \( 진료비 영수증\s+\)$/);
+  assert.match(at['disposal:return'], /^회수요청\(\s+\)$/);
+  assert.match(at['disposal:shred'], /^파쇄요청\(\s*○\s*\)$/);
+  assert.match(at.submitDate, /^2026년\s+12 월\s+9\s+일$/);
+  assert.match(at.guardianName, /^보호자\(법정대리인\)\s+홍판서\s+$/);
+  assert.equal(at.schoolName, '간성초등학교장 귀하');
+  assert.match(at['absenceType:illness'], /^질병\(\s*○\s*\)$/);
+  assert.match(at['absenceType:excused'], /^출석인정\(\s+\)$/);
+  for (const word of ['진단서', '의견서', '처방전', '없음']) assert.equal(at[`teacherEvidence:${word}`], word);
+  assert.match(at.teacherEvidenceOther, /^기타\(\s+영수증\s+\)$/);
+  assert.match(at['confirmMethod:phone'], /^전화 연락 \(\s+○\s+\)$/);
+  assert.match(at['confirmMethod:other'], /^기타 \(\s+\)$/);
+  assert.match(at.confirmDate.trim(), /^12 월\s+7 일$/);
+  assert.equal(at.confirmHour.trim(), '9 시');
+  assert.match(at.confirmPerson, /^대화자\(학생과의 관계\): 어머니\s+$/);
+  assert.match(at.issueDate, /^증명서류 발행일: 2026년 12 월\s+7 일$/);
+  assert.equal(at.issuer, '발행기관: 속초의료원');
+  assert.match(at.teacherDate, /^2026년\s+12 월\s+9\s+일$/);
+  assert.match(at.teacherName, /^학급 담임\s+남궁연\s+$/);
+});
+
+test('눌러 고칠 자리: 빈 양식에도 모든 칸이 있고, 여러 장이면 장마다 따로 센다', () => {
+  const keys = (record, list) => list.filter((spot) => spot.record === record).map((spot) => spot.key);
+  const filled = fill(sampleValues()).spots;
+  const blank = fill(emptyValues()).spots;
+  assert.deepEqual(keys(0, blank), keys(0, filled));
+  const issuer = blank.find((spot) => spot.key === 'issuer');
+  assert.equal(issuer.text.slice(issuer.start, issuer.end).trim(), '발행기관:');
+  const two = fill([sampleValues(), emptyValues()]).spots;
+  assert.deepEqual(keys(1, two), keys(0, filled));
+  // 같은 문단의 자리끼리는 문단 순번이 같고, 장이 바뀌면 다시 0부터 센다.
+  const paraOf = (record, key) => two.find((spot) => spot.record === record && spot.key === key).para;
+  assert.equal(paraOf(0, 'grade'), paraOf(0, 'number'));
+  assert.equal(paraOf(1, 'grade'), 0);
+  assert.notEqual(paraOf(1, 'submitDate'), paraOf(1, 'teacherDate'));
 });
 
 test('찾는 칸 목록에 이름이 모두 있다', () => {

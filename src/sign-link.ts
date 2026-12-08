@@ -23,9 +23,21 @@ const TEXT_KEYS = [
   'schoolName', 'grade', 'classNo', 'number', 'studentName', 'timing', 'startDate', 'endDate', 'days',
   'reason', 'evidenceOther', 'disposal', 'submitDate', 'guardianName',
 ] as const;
-const FLAG_KEYS = ['evidenceDoctor', 'evidencePharmacy'] as const;
+const FLAG_KEYS = ['evidenceDoctor', 'evidencePharmacy', 'evidenceNone'] as const;
+/**
+ * 양식에 따라 보호자가 적기도 하는 칸 (결석 종류 — 고성중처럼 보호자 쪽에 있는 양식만).
+ * 값이 있을 때만 링크 끝에 덧붙인다 — 없으면 예전 링크와 글자 하나 다르지 않다.
+ */
+const EXTRA_KEYS = ['absenceType'] as const;
+const EXTRA_CHOICES: Record<(typeof EXTRA_KEYS)[number], readonly string[]> = { absenceType: ['illness', 'unexcused', 'other', 'excused'] };
 
-export type SharedReport = Pick<AbsenceValues, (typeof TEXT_KEYS)[number] | (typeof FLAG_KEYS)[number]>;
+export type SharedReport = Pick<AbsenceValues, (typeof TEXT_KEYS)[number] | (typeof FLAG_KEYS)[number] | (typeof EXTRA_KEYS)[number]>;
+
+/** 지금 양식에서 보호자가 적는 칸 — 학교마다 다르다. */
+export interface ShareOptions {
+  /** 결석 종류를 보호자가 고르는 양식이면 true. 아니면 담임이 적는 칸이라 학부모에게 보내지 않는다. */
+  absenceType?: boolean;
+}
 
 const DATE_KEYS: ReadonlySet<string> = new Set(['startDate', 'endDate', 'submitDate']);
 const CHOICES: Record<string, readonly string[]> = { timing: ['', 'before', 'after'], disposal: ['', 'return', 'shred'] };
@@ -37,17 +49,22 @@ const tidy = (text: string, limit = MAX_TEXT): string =>
   [...text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim()].slice(0, limit).join('');
 
 /** 신고서 값에서 학부모에게 보여 줄 부분만 고른다. */
-export function pickShared(values: AbsenceValues): SharedReport {
+export function pickShared(values: AbsenceValues, options: ShareOptions = {}): SharedReport {
   const report: Record<string, unknown> = {};
   for (const key of TEXT_KEYS) report[key] = tidy(String(values[key] ?? ''));
   for (const key of FLAG_KEYS) report[key] = Boolean(values[key]);
+  for (const key of EXTRA_KEYS) {
+    const value = String(values[key] ?? '');
+    report[key] = options[key] && EXTRA_CHOICES[key].includes(value) ? value : '';
+  }
   return report as unknown as SharedReport;
 }
 
 /** 서명받은 내용과 지금 내용이 같은지 — 학교 이름과 보호자 성명(서명하며 고칠 수 있다)은 보지 않는다. */
 export function sameContent(a: SharedReport, b: SharedReport): boolean {
   return TEXT_KEYS.every((key) => key === 'schoolName' || key === 'guardianName' || a[key] === b[key])
-    && FLAG_KEYS.every((key) => a[key] === b[key]);
+    && FLAG_KEYS.every((key) => Boolean(a[key]) === Boolean(b[key]))
+    && EXTRA_KEYS.every((key) => (a[key] ?? '') === (b[key] ?? ''));
 }
 
 // ---------------------------------------------------------------------------
@@ -70,7 +87,10 @@ export function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
 /** 내용을 링크에 넣을 짧은 글자로 — 값만 정해진 순서로 늘어놓아 압축한다. */
 export function encodeReport(report: SharedReport): string {
   const flags = FLAG_KEYS.reduce((bits, key, index) => bits | (report[key] ? 1 << index : 0), 0);
-  const json = JSON.stringify([...TEXT_KEYS.map((key) => tidy(report[key])), flags]);
+  // 덧붙이는 칸은 뒤에서부터 빈 것을 떼어 낸다 — 같은 내용은 언제나 같은 글자가 된다.
+  const extras = EXTRA_KEYS.map((key) => report[key] ?? '');
+  while (extras.length > 0 && extras[extras.length - 1] === '') extras.pop();
+  const json = JSON.stringify([...TEXT_KEYS.map((key) => tidy(report[key])), flags, ...extras]);
   return toBase64Url(deflateRaw(new TextEncoder().encode(json)));
 }
 
@@ -85,7 +105,8 @@ export function decodeReport(payload: string): SharedReport | null {
   } catch {
     return null;
   }
-  if (!Array.isArray(list) || list.length !== TEXT_KEYS.length + 1) return null;
+  const base = TEXT_KEYS.length + 1;
+  if (!Array.isArray(list) || list.length < base || list.length > base + EXTRA_KEYS.length) return null;
   const report: Record<string, unknown> = {};
   for (const [index, key] of TEXT_KEYS.entries()) {
     const value = list[index];
@@ -97,6 +118,13 @@ export function decodeReport(payload: string): SharedReport | null {
   const flags = list[TEXT_KEYS.length];
   if (!Number.isInteger(flags) || flags < 0 || flags >= 1 << FLAG_KEYS.length) return null;
   for (const [index, key] of FLAG_KEYS.entries()) report[key] = Boolean((flags as number) & (1 << index));
+  for (const [index, key] of EXTRA_KEYS.entries()) {
+    const value = base + index < list.length ? list[base + index] : '';
+    const last = base + index === list.length - 1;
+    // 끝에 빈 값을 붙인 링크는 받지 않는다 — 같은 내용에 글자가 다른 링크가 생기지 않게.
+    if (typeof value !== 'string' || (value === '' ? last : !EXTRA_CHOICES[key].includes(value))) return null;
+    report[key] = value;
+  }
   return report as unknown as SharedReport;
 }
 

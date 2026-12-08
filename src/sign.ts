@@ -40,12 +40,16 @@ function describeStudent(report: SharedReport): string {
 }
 
 function describeEvidence(report: SharedReport): string[] {
-  return [
+  const checked = [
     report.evidenceDoctor ? '의사진단서 또는 의견서(소견서, 진료 확인서 등)' : '',
     report.evidencePharmacy ? '병원처방전 또는 약봉투' : '',
-    report.evidenceOther ? `기타: ${report.evidenceOther}` : '',
   ].filter(Boolean);
+  // 증명서류 이름만 적는 양식(고르는 칸이 없는 학교)은 적은 그대로 보여 준다.
+  const other = report.evidenceOther ? (checked.length > 0 ? `기타: ${report.evidenceOther}` : report.evidenceOther) : '';
+  return [...checked, other].filter(Boolean);
 }
+
+const ABSENCE_TYPES: Record<string, string> = { illness: '질병', unexcused: '미인정', other: '기타', excused: '출석인정' };
 
 function showReport(report: SharedReport): void {
   el('school').textContent = report.schoolName;
@@ -58,6 +62,8 @@ function showReport(report: SharedReport): void {
   const evidence = describeEvidence(report);
   const rows: Array<[string, string[]]> = [
     ['학생', [describeStudent(report)]],
+    // 결석 종류는 보호자가 고르는 양식에서만 온다.
+    ['결석 종류', [ABSENCE_TYPES[report.absenceType] ?? '']],
     ['결석 기간', describePeriod(report)],
     ['결석 내용', [report.reason]],
     ['증명서류', evidence.length > 0 ? evidence : ['없음']],
@@ -69,7 +75,7 @@ function showReport(report: SharedReport): void {
   for (const [label, lines] of rows) {
     const texts = lines.filter(Boolean);
     // 처리방법처럼 고르지 않은 칸은 줄을 만들지 않는다. 학생·기간·내용은 비어 있어도 비었다고 보여 준다.
-    if (texts.length === 0 && label === '증명서류 처리') continue;
+    if (texts.length === 0 && (label === '증명서류 처리' || label === '결석 종류')) continue;
     const term = document.createElement('dt');
     term.textContent = label;
     const detail = document.createElement('dd');

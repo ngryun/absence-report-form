@@ -102,6 +102,30 @@ html, body {
   min-height: 0;
 }
 
+/* ───────────── 학교 양식 고르기 ───────────── */
+.school-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 0;
+}
+.school-bar__label { flex: 0 0 auto; margin: 0; font-size: 12px; font-weight: 700; color: #374151; }
+.school-bar__select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+}
+.school-bar__select:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+.school-bar__select:disabled { opacity: 0.6; }
+
 .form-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -155,6 +179,8 @@ html, body {
   min-width: 0;
 }
 .form-pane label[hidden] { display: none; }
+/* 고른 학교의 양식에 없는 칸 (main.ts 가 hidden 을 붙인다) */
+.form-pane [data-needs][hidden], .form-pane [data-form-text][hidden] { display: none !important; }
 .form-pane input[type="text"],
 .form-pane input[type="date"],
 .form-pane textarea {
@@ -182,6 +208,8 @@ html, body {
 
 .form-two-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .student-grid { display: grid; grid-template-columns: 0.7fr 0.7fr 0.8fr 1.8fr; gap: 8px; }
+/* 「반」 칸이 없는 양식 */
+.student-grid.is-no-class { grid-template-columns: 0.7fr 0.8fr 1.8fr; }
 .confirm-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 8px; margin-top: 8px; }
 
 .input-with-unit { display: flex; align-items: center; gap: 6px; }
@@ -217,6 +245,30 @@ html, body {
   cursor: pointer;
 }
 .date-with-action button:hover { background: #eff6ff; border-color: #93c5fd; }
+
+/* 날짜 칸 양옆의 하루 전(−)·하루 뒤(+) 단추 — 폼과 미리보기 입력 창이 함께 쓴다 */
+.date-step { display: flex; flex: 1; gap: 3px; min-width: 0; }
+.date-step input { flex: 1; min-width: 0; }
+.date-step .date-step__button {
+  flex: 0 0 30px;
+  padding: 0;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #1f2937;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation; /* 빠르게 여러 번 눌러도 화면이 확대되지 않게 */
+}
+.date-step .date-step__button:hover { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+.date-step .date-step__button:active { background: #dbeafe; }
+.date-step .date-step__button:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+/* 시작일·종료일은 한 줄에 하나씩 — 단추가 붙어도 날짜가 잘리지 않게 */
+.date-rows label { flex-direction: row; align-items: center; gap: 10px; }
+.form-two-columns--date-first { grid-template-columns: 1.35fr 1fr; }
 
 /* ───────────── 칩 (빠른 선택 · 고르기) ───────────── */
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 8px; }
@@ -465,6 +517,111 @@ html, body {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
 }
 
+/* ───────────── 미리보기에서 바로 고치기 ───────────── */
+/* 양식의 칸 위에 얹는 투명한 단추들 — 쪽 그림과 같은 스크롤 상자에 두어 함께 움직인다 */
+.spot-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 6; pointer-events: none; }
+.spot {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 1px dashed transparent;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.spot[hidden] { display: none; }
+/* 누를 수 있는 칸 표시 — 채운 칸은 옅게, 빈 칸은 또렷하게 */
+.spot-layer.has-hints .spot--input { border-color: rgba(37, 99, 235, 0.3); background: rgba(37, 99, 235, 0.035); }
+.spot-layer.has-hints .spot--input.is-empty { border-color: rgba(37, 99, 235, 0.62); background: rgba(37, 99, 235, 0.1); }
+.spot-layer.has-hints .spot--choice { border-color: rgba(202, 138, 4, 0.45); background: rgba(250, 204, 21, 0.05); }
+.spot-layer .spot:hover,
+.spot-layer .spot:focus-visible,
+.spot-layer .spot.is-open {
+  border: 1px solid rgba(202, 138, 4, 0.75);
+  background: rgba(250, 204, 21, 0.3);
+  outline: none;
+}
+
+/* 칸을 눌렀을 때 뜨는 작은 입력 창 */
+.spot-pop {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 32px));
+  padding: 10px 12px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  background: #fff;
+  color: #111827;
+  font-size: 13px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  pointer-events: auto;
+}
+.spot-pop__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.spot-pop__title { font-size: 13px; font-weight: 700; color: #374151; }
+.spot-pop__done {
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  border: 1px solid #1d4ed8;
+  border-radius: 6px;
+  background: #2563eb;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.spot-pop__done:hover { background: #1d4ed8; }
+.spot-pop__fields { display: flex; flex-wrap: wrap; gap: 8px; }
+.spot-pop__field { display: flex; flex: 1 1 150px; flex-direction: column; gap: 3px; min-width: 0; }
+.spot-pop__field.is-short { flex: 0 0 88px; }
+.spot-pop__field.is-wide, .spot-pop__field.is-date { flex: 1 1 100%; }
+.spot-pop__label { font-size: 12px; color: #6b7280; }
+.spot-pop__control { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.spot-pop__control.date-step { align-items: stretch; gap: 3px; }
+.spot-pop input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #fff;
+  color: #111827;
+  font-family: inherit;
+  font-size: 14px;
+}
+.spot-pop input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 1px #2563eb; }
+.spot-pop__unit { flex: 0 0 auto; font-size: 13px; color: #374151; }
+.spot-pop__note { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: #6b7280; }
+.spot-pop__choices { display: flex; flex-wrap: wrap; gap: 6px; max-height: 136px; margin-top: 8px; padding: 2px; overflow-y: auto; }
+.spot-pop__note[hidden], .spot-pop__choices[hidden] { display: none; }
+.spot-pop__choices .chip b { margin-right: 4px; }
+
+/* 누르는 칸 표시 켜고 끄기 */
+.hint-toggle {
+  position: absolute;
+  right: 24px;
+  bottom: 12px;
+  z-index: 15;
+  padding: 6px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  color: #4b5563;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+.hint-toggle:hover { border-color: #93c5fd; }
+.hint-toggle[aria-pressed="true"] { border-color: #93c5fd; background: #eff6ff; color: #1d4ed8; font-weight: 600; }
+.hint-toggle:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
 .page-warning {
   position: absolute;
   top: 10px;
@@ -530,7 +687,10 @@ html, body {
   .app-body:not(.panel-collapsed) .form-pane { transform: translateX(0); }
   .actions .mobile-only { display: block; flex: 1 1 100%; background: #2563eb; color: #fff; border-color: #1d4ed8; }
   /* iOS Safari 는 16px 미만 입력칸에 포커스하면 화면을 강제 확대한다 */
-  .form-pane input[type="text"], .form-pane input[type="date"], .form-pane textarea { font-size: 16px; }
+  .form-pane input[type="text"], .form-pane input[type="date"], .form-pane textarea, .spot-pop input { font-size: 16px; }
+  .date-step .date-step__button { flex-basis: 38px; }
+  .form-two-columns--date-first { grid-template-columns: 1fr; }
+  .hint-toggle { right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); }
   .app-header { padding: 8px 12px; }
   .app-header .subtitle { display: none; }
   .panel-toggle { width: 40px; height: 40px; padding: 0; }
@@ -574,7 +734,7 @@ html, body {
 }
 
 @media print {
-  .app-header, .form-pane, .app-footer, .toast, .page-warning, .mobile-toolbar { display: none !important; }
+  .app-header, .form-pane, .app-footer, .toast, .page-warning, .mobile-toolbar, .spot-layer, .hint-toggle { display: none !important; }
   .app-body { grid-template-columns: 1fr; }
   .preview-pane { background: #fff; overflow: visible; }
   #scroll-container { overflow: visible; height: auto; }
