@@ -7,6 +7,10 @@
   <meta name="description" content="결석신고서(HWPX) 양식을 웹에서 빠르게 채워 HWPX·PDF로 내려받습니다. 입력한 내용은 브라우저 밖으로 나가지 않습니다." />
   <meta name="theme-color" content="#2563eb" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <script>
+    // 학부모용 화면(?mode=parent)은 첫 그림부터 담임이 적는 칸을 감춘다 (styles.css 의 data-teacher-only / data-parent-only).
+    if (new URLSearchParams(location.search).get('mode') === 'parent') document.documentElement.dataset.mode = 'parent';
+  </script>
   <link rel="stylesheet" href="/src/styles.css" />
 </head>
 <body>
@@ -17,8 +21,9 @@
         <span class="panel-toggle__label">입력 폼 접기</span>
       </button>
       <div class="header-text">
-        <h1>결석신고서 작성</h1>
-        <p class="subtitle">입력하면 오른쪽 양식에 바로 채워집니다. 양식의 칸을 눌러 바로 고칠 수도 있습니다. 명단에서 학생을 누르고, 날짜와 사유만 고르면 됩니다. 입력한 내용은 이 브라우저에만 저장됩니다.</p>
+        <h1>결석신고서 작성<span data-parent-only> · 학부모용</span></h1>
+        <p class="subtitle" data-teacher-only>입력하면 오른쪽 양식에 바로 채워집니다. 양식의 칸을 눌러 바로 고칠 수도 있습니다. 명단에서 학생을 누르고, 날짜와 사유만 고르면 됩니다. 입력한 내용은 이 브라우저에만 저장됩니다.</p>
+        <p class="subtitle" data-parent-only>학생 정보와 결석 내용을 적으면 오른쪽 양식에 바로 채워집니다. 서명한 뒤 인쇄해서 내거나, 링크를 만들어 선생님께 보내세요. 적은 내용은 이 기기에만 저장됩니다.</p>
       </div>
     </header>
 
@@ -32,8 +37,8 @@
           </div>
           <div class="form-tabs" role="tablist" aria-label="입력 항목">
             <button type="button" id="form-tab-report" role="tab" aria-controls="form-panel-report" aria-selected="true" tabindex="0" data-form-tab="report">신고 내용</button>
-            <button type="button" id="form-tab-teacher" role="tab" aria-controls="form-panel-teacher" aria-selected="false" tabindex="-1" data-form-tab="teacher">담임 확인</button>
-            <button type="button" id="form-tab-settings" role="tab" aria-controls="form-panel-settings" aria-selected="false" tabindex="-1" data-form-tab="settings">명단 · 설정</button>
+            <button type="button" id="form-tab-teacher" role="tab" aria-controls="form-panel-teacher" aria-selected="false" tabindex="-1" data-form-tab="teacher" data-teacher-only>담임 확인</button>
+            <button type="button" id="form-tab-settings" role="tab" aria-controls="form-panel-settings" aria-selected="false" tabindex="-1" data-form-tab="settings"><span data-teacher-only>명단 · </span>설정</button>
           </div>
 
           <div class="form-section-scroll">
@@ -48,8 +53,8 @@
                   <label>성명 <input name="studentName" type="text" list="roster-names" /></label>
                 </div>
                 <datalist id="roster-names"></datalist>
-                <div id="roster-chips" class="chips roster-chips" aria-label="명단에서 학생 고르기"></div>
-                <p id="roster-empty-hint" class="field-hint">「명단 · 설정」 탭에 학생 명단을 붙여 넣으면 여기서 한 번 눌러 번호·성명을 채웁니다.</p>
+                <div id="roster-chips" class="chips roster-chips" data-teacher-only aria-label="명단에서 학생 고르기"></div>
+                <p id="roster-empty-hint" class="field-hint" data-teacher-only>「명단 · 설정」 탭에 학생 명단을 붙여 넣으면 여기서 한 번 눌러 번호·성명을 채웁니다.</p>
               </fieldset>
 
               <fieldset id="period-fieldset">
@@ -106,6 +111,41 @@
                 <input name="guardianSign" type="hidden" />
               </fieldset>
 
+              <!-- ───────────── 학부모용 화면에만: 직접 서명 · 선생님께 보내기 (parent-panel.ts) ───────────── -->
+              <fieldset id="parent-sign-fieldset" class="sign psign" data-parent-only>
+                <legend>보호자 서명</legend>
+                <p class="field-hint">아래 칸에 서명하면 신고서의 (인) 자리에 들어갑니다. 인쇄한 뒤 종이에 직접 서명·날인하실 거면 비워 두세요.</p>
+                <div id="parent-sign-current" class="psign__current" hidden>
+                  <img id="parent-sign-thumb" class="psign__thumb" alt="넣은 서명" />
+                  <span class="psign__current-text">신고서에 들어간 서명입니다.</span>
+                  <button type="button" id="btn-parent-sign-remove">서명 빼기</button>
+                </div>
+                <div class="psign__area">
+                  <canvas id="parent-pad" role="img" aria-label="서명 쓰는 칸"></canvas>
+                  <span id="parent-pad-hint" class="psign__hint" aria-hidden="true">여기에 손가락으로 서명해 주세요</span>
+                </div>
+                <div class="psign__actions">
+                  <button type="button" id="btn-parent-pad-clear">다시 쓰기</button>
+                </div>
+              </fieldset>
+
+              <fieldset id="parent-send-fieldset" class="sign psend" data-parent-only hidden>
+                <legend>선생님께 보내기</legend>
+                <p class="field-hint">서명까지 마친 신고서를 링크로 만들어 담임 선생님께 보냅니다(문자·메신저). 선생님이 링크를 열면 내용과 서명이 들어간 신고서가 열립니다. 신고서 내용은 링크 안에만 담기고, 서버에는 암호화한 서명만 30일 동안 보관합니다.</p>
+                <button type="button" id="btn-parent-send" class="sign__create">선생님께 보낼 링크 만들기</button>
+                <div id="parent-send-box" class="psend__box" hidden>
+                  <label class="psend__label" for="parent-send-link">선생님께 보낼 링크</label>
+                  <input id="parent-send-link" class="psend__link" type="text" readonly />
+                  <div class="psend__actions">
+                    <button type="button" id="btn-parent-send-copy" class="psend__copy">안내 문구와 함께 복사</button>
+                    <button type="button" id="btn-parent-send-copy-link">링크만 복사</button>
+                    <button type="button" id="btn-parent-send-share" hidden>공유…</button>
+                  </div>
+                  <p class="field-hint">보낸 뒤에 내용이나 서명을 고치면 링크를 새로 만들어 다시 보내야 합니다.</p>
+                  <p id="parent-send-local" class="field-hint sign__local-note" hidden>지금은 이 컴퓨터에서만 열리는 주소로 쓰고 있어, 이 링크는 선생님 기기에서 열리지 않습니다. 보낼 링크는 인터넷에 올린 사이트에서 만들어 주세요.</p>
+                </div>
+              </fieldset>
+
               <fieldset id="sign-fieldset" class="sign" hidden>
                 <legend>보호자 서명 받기</legend>
                 <p class="field-hint">신고서 내용을 담은 링크를 학부모님께 보내면, 휴대전화에서 확인하고 손으로 서명합니다. 서명이 오면 신고서의 (인) 자리에 저절로 들어갑니다. <b>신고서 내용은 링크 안에만 담기고 서버에는 저장되지 않습니다.</b> 서명은 암호화해 보관하고 30일 뒤 지워집니다.</p>
@@ -116,7 +156,7 @@
                 </div>
                 <div id="sign-requests" class="sign__requests" hidden>
                   <div class="sign__requests-head">
-                    <span class="sign__requests-title">보낸 서명 요청 <span id="sign-requests-summary" class="sign__requests-summary"></span></span>
+                    <span class="sign__requests-title">서명 요청 · 받은 신고서 <span id="sign-requests-summary" class="sign__requests-summary"></span></span>
                     <button type="button" id="btn-sign-check" title="서명이 왔는지 지금 확인합니다. 화면을 보고 있는 동안에는 1분마다 저절로 확인합니다.">새로 고침</button>
                   </div>
                   <ul id="sign-request-list" class="sign__list"></ul>
@@ -191,7 +231,7 @@
 
             <!-- ───────────── 명단 · 설정 ───────────── -->
             <div id="form-panel-settings" class="form-tab-panel" role="tabpanel" aria-labelledby="form-tab-settings" tabindex="0" hidden>
-              <fieldset>
+              <fieldset data-teacher-only>
                 <legend>학생 명단</legend>
                 <p class="field-hint">한 줄에 한 명씩 <b>번호 이름</b> 순서로 적거나, 엑셀·나이스 명렬표에서 번호와 이름 칸을 복사해 붙여 넣으세요. 이름 뒤에 보호자 성명을 적으면 보호자 칸도 함께 채웁니다.</p>
                 <textarea id="roster-text" rows="10" spellcheck="false" placeholder="1 김가은&#10;2 김나래 김보호&#10;3 박다온"></textarea>
@@ -210,10 +250,21 @@
                 </div>
               </fieldset>
 
+              <fieldset class="sign psend" data-teacher-only>
+                <legend>학부모용 작성 화면</legend>
+                <p class="field-hint">학부모님이 직접 학생 정보와 결석 내용을 적는 화면입니다(담임이 적는 칸은 나오지 않습니다). 학부모님은 서명한 뒤 인쇄해서 내거나, 링크를 만들어 선생님께 보냅니다. 받은 링크를 열면 그 신고서가 이 화면에 열립니다.</p>
+                <input id="parent-url" class="psend__link" type="text" readonly aria-label="학부모용 작성 화면 주소" />
+                <div class="psend__actions">
+                  <button type="button" id="btn-parent-url-copy" class="psend__copy">안내 문구와 함께 복사</button>
+                  <button type="button" id="btn-parent-url-copy-link">주소만 복사</button>
+                </div>
+              </fieldset>
+
               <fieldset>
                 <legend>저장된 내용</legend>
-                <p class="field-hint">명단과 입력값은 이 브라우저(이 컴퓨터)에만 저장되고 어디로도 보내지 않습니다. 보호자 서명을 받을 때도 신고서 내용은 링크 안에만 담기며, 서명 요청 목록과 받은 서명은 이 브라우저에 30일 동안만 둡니다. 함께 쓰는 컴퓨터라면 다 쓴 뒤 지워 주세요.</p>
-                <button type="button" id="btn-clear-all" class="button-danger">명단·입력값·받은 서명 모두 지우기</button>
+                <p class="field-hint" data-teacher-only>명단과 입력값은 이 브라우저(이 컴퓨터)에만 저장되고 어디로도 보내지 않습니다. 보호자 서명을 받을 때도 신고서 내용은 링크 안에만 담기며, 서명 요청 목록과 받은 서명은 이 브라우저에 30일 동안만 둡니다. 함께 쓰는 컴퓨터라면 다 쓴 뒤 지워 주세요.</p>
+                <p class="field-hint" data-parent-only>적은 내용과 서명은 이 브라우저(이 기기)에만 저장되고 어디로도 보내지 않습니다. 「선생님께 보낼 링크」를 만들 때만, 서명을 암호화해 서버에 30일 동안 보관합니다(신고서 내용은 링크 안에만 담깁니다). 함께 쓰는 기기라면 쓴 뒤에 지워 주세요.</p>
+                <button type="button" id="btn-clear-all" class="button-danger"><span data-teacher-only>명단·입력값·받은 서명</span><span data-parent-only>적은 내용·서명</span> 모두 지우기</button>
               </fieldset>
             </div>
           </div>
@@ -230,7 +281,7 @@
             <button type="button" id="btn-show-preview" class="mobile-only">미리보기 확인</button>
             <button type="button" id="btn-download">HWPX 다운로드</button>
             <button type="button" id="btn-print">PDF / 인쇄</button>
-            <button type="button" id="btn-queue-add" title="지금 신고서를 모아 두고 다음 학생을 이어서 적습니다. 모아 둔 신고서는 한 파일(한 장씩)로 내려받거나 한꺼번에 인쇄합니다.">＋ 담고 다음 학생</button>
+            <button type="button" id="btn-queue-add" data-teacher-only title="지금 신고서를 모아 두고 다음 학생을 이어서 적습니다. 모아 둔 신고서는 한 파일(한 장씩)로 내려받거나 한꺼번에 인쇄합니다.">＋ 담고 다음 학생</button>
             <button type="button" id="btn-new" class="actions__ghost" title="학년·반·담임·학교 이름은 두고 나머지를 비웁니다">새로 작성</button>
           </div>
         </form>

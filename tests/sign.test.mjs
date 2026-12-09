@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   buildSignLink, contentMark, decodeReport, encodeReport, fromBase64Url, newSecret, openSignature, parseSignLink,
-  pickShared, sameContent, sealSignature, signatureId, toBase64Url,
+  buildReportLink, pickShared, prepareReport, sameContent, sealSignature, signatureId, toBase64Url,
 } from '../src/sign-link.ts';
 import { loadSignature, saveSignature, signingConfigured, sweepExpired } from '../src/sign-server.ts';
 import {
@@ -327,3 +327,64 @@ test('요청 찾기: 같은 내용으로 받은 서명과 기다리는 요청 �
   assert.deepEqual(list, [older, other, first, waiting, bad, second], '원래 목록의 순서는 건드리지 않는다');
 });
 
+
+// ---------------------------------------------------------------------------
+// 학부모가 직접 적어 선생님께 보내기
+
+const APP = 'https://example.test/absence-report-form/';
+
+test('학부모가 보내는 링크: 신고서 내용은 # 뒤에만, 학교는 ? 뒤에 — 교사용 화면이 서명 요청 링크처럼 읽는다', () => {
+  const report = pickShared(sampleValues());
+  const secret = newSecret();
+  const link = new URL(buildReportLink(`${APP}?mode=parent&school=ganseong-es#old`, 'inheung-es', secret, report));
+  // 교사용 화면의 주소다 — 학부모용 표시(mode)는 따라가지 않는다.
+  assert.equal(`${link.origin}${link.pathname}`, APP);
+  assert.deepEqual([...link.searchParams], [['school', 'inheung-es']]);
+  for (const text of ['홍길동', '홍판서', '감기', '2026-12-07']) {
+    assert.ok(!decodeURIComponent(`${link.pathname}${link.search}`).includes(text), `서버로 가는 부분에 ${text} 가 없다`);
+  }
+  const parsed = parseSignLink(link.hash);
+  assert.equal(parsed.secret, secret);
+  assert.deepEqual(parsed.report, report);
+  // # 뒤는 서명 요청 링크와 글자 하나 다르지 않다.
+  assert.equal(link.hash, new URL(buildSignLink(PAGE, secret, report)).hash);
+});
+
+test('학부모가 보내는 링크와 함께 올릴 서명: 링크의 비밀 값으로만 풀리고, 그 내용에 한 서명임을 표시한다', async () => {
+  const report = pickShared(sampleValues({ guardianName: '홍판서' }));
+  const png = signatureBase64(300, 120);
+  const now = new Date('2026-12-09T03:00:00.000Z');
+  const prepared = await prepareReport(APP, 'ganseong-es', report, { name: '  홍판서 ', png }, now);
+  const parsed = parseSignLink(new URL(prepared.link).hash);
+  assert.ok(parsed);
+  assert.equal(prepared.id, await signatureId(parsed.secret), '문서 이름은 링크의 비밀 값에서 나온다');
+  // 서버에 두는 글자에는 이름도 그림도, 신고서 내용도 보이지 않는다.
+  const stored = JSON.stringify(prepared.sealed);
+  for (const text of ['홍판서', '홍길동', png.slice(0, 24)]) assert.ok(!stored.includes(text));
+  const record = await openSignature(parsed.secret, prepared.sealed);
+  assert.deepEqual(record, { name: '홍판서', png, signedAt: now.toISOString(), content: await contentMark(parsed.payload) });
+  // 교사 쪽은 받은 서명이 「이 링크의 내용」에 한 것인지 본다 — 내용이 다른 링크에 옮겨 붙인 서명은 맞지 않는다.
+  const other = encodeReport(pickShared(sampleValues({ reason: '독감' })));
+  assert.notEqual(record.content, await contentMark(other));
+  assert.equal(await openSignature(newSecret(), prepared.sealed), null, '다른 비밀 값으로는 풀리지 않는다');
+  // 만들 때마다 비밀 값이 새로워, 같은 내용이라도 링크와 문서 이름이 다르다.
+  const again = await prepareReport(APP, 'ganseong-es', report, { name: '홍판서', png }, now);
+  assert.notEqual(again.link, prepared.link);
+  assert.notEqual(again.id, prepared.id);
+});
+
+test('요청 목록: 학부모가 보낸 신고서라는 표시는 저장했다 읽어도 남고, 예전에 저장한 목록은 그대로 읽는다', async () => {
+  const now = Date.UTC(2026, 11, 9);
+  const make = async (fromParent) => {
+    const secret = newSecret();
+    const report = pickShared(sampleValues());
+    return { id: await signatureId(secret), secret, payload: encodeReport(report), report, createdAt: now - DAY, signature: null, rejected: false, ...(fromParent ? { fromParent: true } : {}) };
+  };
+  const [received, asked] = [await make(true), await make(false)];
+  const stored = JSON.parse(JSON.stringify(serializeRequests([received, asked])));
+  assert.equal(stored[0].fromParent, true);
+  assert.ok(!('fromParent' in stored[1]), '교사가 요청한 것은 예전과 같은 모양으로 저장한다');
+  const loaded = normalizeRequests(stored, now);
+  assert.deepEqual(loaded.map((request) => request.fromParent === true), [true, false]);
+  assert.deepEqual(loaded.map(requestState), ['waiting', 'waiting']);
+});

@@ -147,6 +147,18 @@ export function buildSignLink(pageUrl: string, secret: string, report: SharedRep
   return `${pageUrl.replace(/[?#].*$/, '')}#${LINK_VERSION}.${secret}.${encodeReport(report)}`;
 }
 
+/**
+ * 학부모가 직접 적고 서명한 신고서를 선생님께 보내는 링크 — 교사용 작성 화면이 받아서 연다.
+ *
+ *   {사이트}/?school=<학교>#1.<비밀 값>.<신고서 내용>
+ *
+ * # 뒤는 서명 요청 링크와 같은 모양이다 (parseSignLink 로 읽는다) — 신고서 내용은 여기에만 있고 서버로 가지 않는다.
+ * 학교는 개인정보가 아니므로 ? 뒤에 두어, 받는 쪽이 그 학교 양식으로 열게 한다.
+ */
+export function buildReportLink(appUrl: string, school: string, secret: string, report: SharedReport): string {
+  return `${appUrl.replace(/[?#].*$/, '')}?school=${encodeURIComponent(school)}#${LINK_VERSION}.${secret}.${encodeReport(report)}`;
+}
+
 /** 주소의 # 뒤를 읽는다. 서명 요청 링크가 아니면 null. */
 export function parseSignLink(hash: string): SignLink | null {
   const [version, secret, payload, ...rest] = hash.trim().replace(/^#/, '').split('.');
@@ -227,4 +239,32 @@ export async function openSignature(secret: string, sealed: SealedSignature): Pr
   const image = decodeBase64(png);
   if (!image || image.length > MAX_SIGNATURE_BYTES || !pngSize(image)) return null;
   return { name: tidy(name, MAX_NAME), png, signedAt, content };
+}
+
+// ---------------------------------------------------------------------------
+// 학부모가 직접 적어 보내기
+
+/** 선생님께 보낼 링크와, 서버에 올릴 (잠근) 서명 */
+export interface PreparedReport {
+  link: string;
+  /** 서버 문서 이름 */
+  id: string;
+  sealed: SealedSignature;
+}
+
+/**
+ * 학부모가 적은 신고서와 서명으로, 선생님께 보낼 링크와 서버에 올릴 서명을 만든다 (올리지는 않는다).
+ * 교사가 서명을 요청해 받는 것과 같은 꼴이다 — 비밀 값을 학부모 쪽에서 만든다는 것만 다르다.
+ */
+export async function prepareReport(
+  appUrl: string, school: string, report: SharedReport, signer: { name: string; png: string }, now: Date = new Date(),
+): Promise<PreparedReport> {
+  const secret = newSecret();
+  const payload = encodeReport(report);
+  const record: SignedRecord = { name: tidy(signer.name, MAX_NAME), png: signer.png, signedAt: now.toISOString(), content: await contentMark(payload) };
+  return {
+    link: buildReportLink(appUrl, school, secret, report),
+    id: await signatureId(secret),
+    sealed: await sealSignature(secret, record),
+  };
 }

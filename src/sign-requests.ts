@@ -26,6 +26,8 @@ export interface SignRequest {
    * 한 링크에는 서명을 한 번만 올릴 수 있으므로, 새 링크로 다시 요청해야 한다.
    */
   rejected: boolean;
+  /** 학부모가 직접 적어 보낸 신고서 (링크로 받은 것) — 교사가 서명을 요청한 것이 아니다 */
+  fromParent?: boolean;
 }
 
 export const KEEP_DAYS = 30;
@@ -53,13 +55,14 @@ export function normalizeRequests(raw: unknown, now: number): SignRequest[] {
   const seen = new Set<string>();
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
-    const { id, secret, payload, createdAt, signature, rejected } = item as Record<string, unknown>;
+    const { id, secret, payload, createdAt, signature, rejected, fromParent } = item as Record<string, unknown>;
     if (typeof id !== 'string' || typeof secret !== 'string' || typeof payload !== 'string') continue;
     if (!/^[A-Za-z0-9_-]{43}$/.test(id) || !/^[A-Za-z0-9_-]{22}$/.test(secret) || seen.has(id)) continue;
     if (typeof createdAt !== 'number' || !Number.isFinite(createdAt) || createdAt > now + 86_400_000) continue;
     const report = decodeReport(payload);
     if (!report) continue;
     const request: SignRequest = { id, secret, payload, report, createdAt, signature: normalizeSignature(signature), rejected: rejected === true };
+    if (fromParent === true) request.fromParent = true;
     if (isExpired(request, now)) continue;
     seen.add(id);
     list.push(request);
@@ -69,7 +72,8 @@ export function normalizeRequests(raw: unknown, now: number): SignRequest[] {
 
 /** 저장할 모양 — 풀어 둔 내용(report)은 payload 에서 다시 만들 수 있으니 뺀다. */
 export function serializeRequests(list: SignRequest[]): unknown[] {
-  return list.map(({ id, secret, payload, createdAt, signature, rejected }) => ({ id, secret, payload, createdAt, signature, rejected }));
+  return list.map(({ id, secret, payload, createdAt, signature, rejected, fromParent }) =>
+    ({ id, secret, payload, createdAt, signature, rejected, ...(fromParent ? { fromParent: true } : {}) }));
 }
 
 /** "15번 홍길동 · 12/7~12/8" */

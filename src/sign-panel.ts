@@ -15,7 +15,7 @@ import type { AbsenceValues } from './absence-fill.ts';
 import { decodeBase64, pngSize } from './png.ts';
 import {
   buildSignLink, contentMark, decodeReport, encodeReport, newSecret, openSignature, pickShared, sameContent, signatureId,
-  type ShareOptions, type SharedReport, type SignedRecord,
+  type ShareOptions, type SharedReport, type SignLink, type SignedRecord,
 } from './sign-link.ts';
 import {
   KEEP_DAYS, daysLeft, isExpired, normalizeRequests, orderRequests, requestState, requestTitle, serializeRequests,
@@ -44,6 +44,8 @@ export interface SignPanelHost {
 export interface SignPanel {
   /** 폼이 바뀔 때마다 부른다 — 서명받은 내용과 같으면 서명을 넣고 다르면 빼며, 칸을 다시 그린다. */
   sync(): void;
+  /** 학부모가 직접 적어 보낸 신고서(링크)를 받는다 — 목록에 넣고, 서명을 받아 와 폼과 미리보기에 띄운다. */
+  accept(link: SignLink): Promise<void>;
   /** 이 브라우저에 둔 요청과 받은 서명을 모두 지운다 */
   clearAll(): void;
 }
@@ -105,7 +107,7 @@ async function cleanPng(png: string): Promise<string | null> {
   }
 }
 
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -127,7 +129,7 @@ function signPageUrl(): string {
 }
 
 /** 이 컴퓨터에서만 열리는 주소인지 — 그렇다면 링크를 보내도 학부모는 열 수 없다. */
-function isLocalOnly(): boolean {
+export function isLocalOnly(): boolean {
   const { protocol, hostname } = window.location;
   return !/^https?:$/.test(protocol) || ['localhost', '127.0.0.1', '[::1]'].includes(hostname) || hostname.endsWith('.localhost');
 }
@@ -137,7 +139,15 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
   if (!signingConfigured()) {
     // 보관소가 설정되지 않았으면 칸을 숨기고, 옛 서명이 남아 있지 않게만 한다.
     fieldset.hidden = true;
-    return { sync() { /* 할 일 없음 */ }, clearAll() { /* 할 일 없음 */ } };
+    return {
+      sync() { /* 할 일 없음 */ },
+      clearAll() { /* 할 일 없음 */ },
+      async accept(link) {
+        host.loadReport(link.report, null);
+        host.showPreview();
+        host.status(`${requestTitle(link.report)} — 학부모님이 보낸 결석신고서를 열었습니다. 서명 보관소가 설정되지 않아 서명은 받아 오지 못했습니다.`, true);
+      },
+    };
   }
   fieldset.hidden = false;
 
@@ -222,6 +232,11 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
     item.classList.toggle('is-current', current);
 
     const head = node('span', 'sign-card__title', title);
+    if (request.fromParent) {
+      const from = node('span', 'sign-card__where sign-card__where--parent', '학부모 작성');
+      from.title = '학부모님이 직접 적고 서명해서 링크로 보낸 신고서입니다';
+      head.append(' ', from);
+    }
     if (current || queued) {
       const where = node('span', 'sign-card__where', current ? '보는 중' : '모아 둠');
       where.title = current ? '지금 폼과 미리보기에 있는 신고서입니다' : '모아 둔 신고서에 들어 있습니다';
@@ -433,8 +448,8 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
     return '';
   }
 
-  /** 카드의 「결석신고서 확인」 — 그 요청의 신고서를 폼과 미리보기에 띄운다. */
-  function viewReport(request: SignRequest): void {
+  /** 카드의 「결석신고서 확인」 — 그 요청의 신고서를 폼과 미리보기에 띄운다. 띄웠으면 true (묻는 창에서 그만두면 false). */
+  function viewReport(request: SignRequest): boolean {
     const title = requestTitle(request.report);
     const done = request.signature
       ? `${title} — 보호자 서명이 들어간 결석신고서입니다. 미리보기에서 확인하고 HWPX·인쇄로 내보내세요.`
@@ -453,22 +468,23 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
       settle();
       host.showPreview();
       host.status(done);
-      return;
+      return true;
     }
     const queueIndex = host.queue().findIndex((item) => sameContent(pick(item), request.report));
     if (queueIndex >= 0) {
       settle();
       host.showPreview(queueIndex);
       host.status(`${title} — 모아 둔 신고서의 ${queueIndex + 1}번째 장입니다.${request.signature ? ' 보호자 서명이 들어 있습니다.' : ' 아직 서명은 없습니다.'}`);
-      return;
+      return true;
     }
     // 적고 있던 신고서가 사라지지 않게 묻는다 — 이미 요청으로 보낸 내용이면(목록에서 다시 열 수 있다) 묻지 않는다.
     const kept = !hasStudent(values) || requests.some((item) => requestState(item) !== 'rejected' && sameContent(shared, item.report));
-    if (!kept && !window.confirm(`지금 적고 있는 신고서(${requestTitle(shared)}) 대신 ${title} 신고서를 엽니다.\n적고 있던 내용은 사라집니다. 계속할까요?`)) return;
+    if (!kept && !window.confirm(`지금 적고 있는 신고서(${requestTitle(shared)}) 대신 ${title} 신고서를 엽니다.\n적고 있던 내용은 사라집니다. 계속할까요?`)) return false;
     if (openId !== request.id) openId = '';
     host.loadReport(request.report, request.signature);
     host.showPreview();
     host.status(done);
+    return true;
   }
 
   // -------------------------------------------------------------------------
@@ -589,6 +605,41 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
       openId = '';
       save();
       render();
+    },
+    async accept(link) {
+      const id = await signatureId(link.secret);
+      let request = requests.find((item) => item.id === id);
+      if (!request) {
+        request = { id, secret: link.secret, payload: link.payload, report: link.report, createdAt: Date.now(), signature: null, rejected: false, fromParent: true };
+        requests.unshift(request);
+        save();
+      }
+      // 서명은 학부모가 링크를 만들 때 이미 올려 두었다 — 바로 받아 온다. 못 받으면 목록에 「서명 대기」로 남아 나중에 다시 확인한다.
+      let failed = false;
+      if (requestState(request) === 'waiting') {
+        try {
+          if (await receive(request)) save();
+        } catch (err) {
+          failed = true;
+          console.warn('[absence-form] 받은 신고서의 서명 확인 실패:', err);
+        }
+      }
+      drawn = '';
+      const title = requestTitle(request.report);
+      if (!viewReport(request)) {
+        render();
+        host.status(`${title} — 학부모님이 보낸 결석신고서를 목록에 넣어 두었습니다. 목록에서 「결석신고서 확인」을 누르면 엽니다.`);
+        return;
+      }
+      if (request.signature) {
+        host.status(`${title} — 학부모님이 보낸 결석신고서를 받았습니다. 보호자 서명이 들어 있습니다. 「담임 확인」 탭을 적고 HWPX·인쇄로 내보내세요.`);
+      } else if (request.rejected) {
+        host.status(`${title} — 학부모님이 보낸 결석신고서를 열었지만, 함께 온 서명은 쓸 수 없습니다. 학부모님께 링크를 다시 만들어 달라고 해 주세요.`, true);
+      } else {
+        host.status(failed
+          ? `${title} — 학부모님이 보낸 결석신고서를 열었습니다. 서명은 받아 오지 못했습니다 (인터넷 연결 확인). 목록의 「새로 고침」으로 다시 받을 수 있습니다.`
+          : `${title} — 학부모님이 보낸 결석신고서를 열었습니다. 서명은 보관 기간(${KEEP_DAYS}일)이 지났거나 아직 올라오지 않았습니다.`, true);
+      }
     },
   };
 }

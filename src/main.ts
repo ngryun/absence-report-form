@@ -14,11 +14,25 @@ import { buildHwpx, openTemplate, type AbsenceTemplate } from './absence-documen
 import { DEFAULT_MARK, emptyValues, fieldLabel, type AbsenceValues, type FillSpot } from './absence-fill.ts';
 import { countSchoolDays, describeDayCount, shiftDate, shortDate, todayValue } from './date-utils.ts';
 import { findByName, findByNumber, parseRoster, type Student } from './roster.ts';
-import { setupSignPanel, type SignPanel } from './sign-panel.ts';
+import { copyText, setupSignPanel, type SignPanel } from './sign-panel.ts';
+import { setupParentPanel, type ParentPanel } from './parent-panel.ts';
 import { locateSpots } from './preview-spots.ts';
 import { setupPreviewEdit, type EditChoice, type EditSpec, type PreviewEdit, type SpotInfo } from './preview-edit.ts';
-import type { SharedReport, SignedRecord } from './sign-link.ts';
+import { parseSignLink, type SharedReport, type SignedRecord } from './sign-link.ts';
 import { DEFAULT_SCHOOL, SCHOOLS, findSchool, templatePath } from './schools.ts';
+
+// ---------------------------------------------------------------------------
+// 누가 쓰는 화면인가
+
+/**
+ * 학부모용 화면 — 주소에 ?mode=parent.
+ * 학부모가 자기 아이의 신고서를 직접 적는다: 담임이 적는 칸·학생 명단·모아 두기는 감추고(값도 비운다),
+ * 서명 칸에 직접 서명해서 인쇄하거나 선생님께 링크로 보낸다 (parent-panel.ts).
+ * 교사용 화면과 같은 브라우저에서 써도 섞이지 않게 저장도 따로 한다.
+ */
+const PARENT_MODE = new URLSearchParams(window.location.search).get('mode') === 'parent';
+document.documentElement.dataset.mode = PARENT_MODE ? 'parent' : 'teacher';
+if (PARENT_MODE) document.title = '결석신고서 작성 (학부모용)';
 
 // ---------------------------------------------------------------------------
 // 화면 요소
@@ -54,8 +68,15 @@ const TEXT_FIELDS = [
 const RADIO_FIELDS = ['timing', 'disposal', 'absenceType', 'confirmMethod', 'mark'] as const;
 const CHECK_FIELDS = ['evidenceDoctor', 'evidencePharmacy', 'evidenceNone'] as const;
 
-/** 「새로 작성」해도 남기는 칸 — 학급·학교는 한 번 적으면 계속 쓴다. */
-const STICKY_FIELDS: ReadonlyArray<keyof AbsenceValues> = ['grade', 'classNo', 'schoolName', 'teacherName', 'mark'];
+/** 「새로 작성」해도 남기는 칸 — 학급·학교는 한 번 적으면 계속 쓴다. 학부모용 화면에서는 아이와 보호자의 이름도 남긴다. */
+const STICKY_FIELDS: ReadonlyArray<keyof AbsenceValues> = PARENT_MODE
+  ? ['grade', 'classNo', 'number', 'studentName', 'guardianName', 'schoolName', 'mark']
+  : ['grade', 'classNo', 'schoolName', 'teacherName', 'mark'];
+/** 담임이 적는 칸 — 학부모용 화면에서는 늘 비워 둔다 (선생님이 받아서 적는다). */
+const TEACHER_FIELDS: ReadonlyArray<keyof AbsenceValues> = [
+  'teacherEvidenceOther', 'confirmMethod', 'confirmOther', 'confirmDate', 'confirmHour', 'confirmPerson',
+  'issueDate', 'issuer', 'teacherDate', 'teacherName', 'teacherOpinion',
+];
 /** 「담고 다음 학생」에서 비우는 칸 — 나머지(기간·사유·확인 내용)는 같은 날 결석한 다음 학생에게 그대로 쓴다. */
 const STUDENT_FIELDS: ReadonlyArray<keyof AbsenceValues> = ['number', 'studentName', 'guardianName', 'guardianSign'];
 
@@ -150,9 +171,19 @@ function forTemplate(values: AbsenceValues): AbsenceValues {
   return record as unknown as AbsenceValues;
 }
 
+/** 학부모용 화면에서는 담임이 적는 칸을 비운다 (결석 종류는 보호자가 고르는 양식에서만 남긴다). */
+function forMode(values: AbsenceValues): AbsenceValues {
+  if (!PARENT_MODE) return values;
+  const record = { ...values } as unknown as Record<string, unknown>;
+  for (const name of TEACHER_FIELDS) record[name] = '';
+  record.teacherEvidence = [];
+  if (!guardianPicksType()) record.absenceType = '';
+  return record as unknown as AbsenceValues;
+}
+
 /** 신고서에 넣을 값 — 폼에 적힌 것 가운데 지금 양식에 있는 칸만. */
 function readForm(): AbsenceValues {
-  return forTemplate(readRawForm());
+  return forMode(forTemplate(readRawForm()));
 }
 
 /** 양식에 없는 칸을 화면에서 감추고, 양식에 따라 달라지는 이름표·자리를 맞춘다. */
@@ -199,13 +230,15 @@ function applyTemplateFeatures(): void {
   const school = findSchool(schoolId);
   const footer = document.getElementById('footer-form');
   if (footer && school) footer.textContent = `결석신고서 양식: ${school.name}`;
+  const parentUrl = document.getElementById('parent-url') as HTMLInputElement | null;
+  if (parentUrl) parentUrl.value = parentPageUrl();
   syncConditionalFields();
 }
 
 // ---------------------------------------------------------------------------
 // 브라우저 저장 (이 컴퓨터에만 — 어디로도 보내지 않는다)
 
-const STORAGE_PREFIX = 'absence-report-form:';
+const STORAGE_PREFIX = PARENT_MODE ? 'absence-report-form:parent:' : 'absence-report-form:';
 const DRAFT_KEY = `${STORAGE_PREFIX}draft:v1`;
 const ROSTER_KEY = `${STORAGE_PREFIX}roster:v1`;
 const RECENT_KEY = `${STORAGE_PREFIX}recent:v1`;
@@ -260,7 +293,9 @@ function describeError(err: unknown): string {
 // 탭 · 폼 접기
 
 function setupTabs(): void {
-  const tabs = [...formEl.querySelectorAll<HTMLButtonElement>('[data-form-tab]')];
+  // 학부모용 화면에는 「담임 확인」 탭이 없다.
+  const tabs = [...formEl.querySelectorAll<HTMLButtonElement>('[data-form-tab]')]
+    .filter((tab) => !(PARENT_MODE && tab.hasAttribute('data-teacher-only')));
   const select = (tab: HTMLButtonElement, focus = false): void => {
     for (const other of tabs) {
       const active = other === tab;
@@ -731,6 +766,7 @@ function renderNow(): void {
 function onFormChanged(): void {
   syncPeriod();
   signPanel?.sync();
+  parentPanel?.sync();
   syncConditionalFields();
   renderRoster();
   renderRecents();
@@ -938,7 +974,9 @@ function activateSpot(key: string): EditSpec | null {
 function placeSpots(spots: FillSpot[], record: number): void {
   if (!wasm || !canvasView || !previewEdit) return;
   try {
-    previewEdit.setRegions(locateSpots(wasm, spots, record), canvasView);
+    // 학부모용 화면에서는 보호자가 적는 칸만 누를 수 있다.
+    const shown = PARENT_MODE && template ? spots.filter((spot) => template!.guardianKeys.has(spot.key)) : spots;
+    previewEdit.setRegions(locateSpots(wasm, shown, record), canvasView);
   } catch (err) {
     // 자리를 못 구해도 폼으로는 그대로 쓸 수 있다.
     console.warn('[absence-form] 미리보기의 누르는 자리를 놓지 못했습니다:', err);
@@ -965,8 +1003,30 @@ function setupPreviewEditing(): void {
 // 보호자 서명 받기
 
 let signPanel: SignPanel | null = null;
+let parentPanel: ParentPanel | null = null;
+
+/** 학부모용 화면: 직접 서명하고, 선생님께 보낼 링크를 만든다. */
+function setupParentSigning(): void {
+  parentPanel = setupParentPanel({
+    values: readForm,
+    shareOptions: () => ({ absenceType: guardianPicksType() }),
+    schoolId: () => schoolId,
+    setSign(png) { input('guardianSign').value = png; },
+    changed: onFormChanged,
+    focus(name) {
+      const el = input(name);
+      revealField(el);
+      el.focus();
+    },
+    status: setStatus,
+  });
+}
 
 function setupSigning(): void {
+  if (PARENT_MODE) {
+    setupParentSigning();
+    return;
+  }
   signPanel = setupSignPanel({
     values: readForm,
     queue: () => queue,
@@ -1111,16 +1171,19 @@ function setupActions(): void {
     writeForm(fresh);
     daysManual = false;
     onFormChanged();
-    setStatus('새 신고서입니다. 학년·반·담임·학교 이름은 그대로 두었습니다.');
-    input('number').focus();
+    setStatus(PARENT_MODE ? '새 신고서입니다. 학생·보호자 이름과 학교는 그대로 두었습니다.' : '새 신고서입니다. 학년·반·담임·학교 이름은 그대로 두었습니다.');
+    input(PARENT_MODE ? 'startDate' : 'number').focus();
   });
 
   document.getElementById('btn-clear-all')?.addEventListener('click', () => {
-    if (!window.confirm('이 브라우저에 저장된 학생 명단, 입력값, 모아 둔 신고서, 최근 사유, 서명 요청과 받은 서명을 모두 지울까요?')) return;
+    if (!window.confirm(PARENT_MODE
+      ? '이 브라우저에 저장된 신고서 내용, 서명, 최근 사유, 만들어 둔 링크를 모두 지울까요?'
+      : '이 브라우저에 저장된 학생 명단, 입력값, 모아 둔 신고서, 최근 사유, 서명 요청과 받은 서명을 모두 지울까요?')) return;
     try {
       for (const key of [DRAFT_KEY, ROSTER_KEY, RECENT_KEY]) localStorage.removeItem(key);
     } catch { /* 저장소를 못 쓰면 지울 것도 없다 */ }
     signPanel?.clearAll();
+    parentPanel?.clearAll();
     queue = [];
     roster = [];
     recents = { reason: [], issuer: [] };
@@ -1133,6 +1196,41 @@ function setupActions(): void {
     onFormChanged();
     setStatus('저장된 내용을 모두 지웠습니다.');
   });
+}
+
+// ---------------------------------------------------------------------------
+// 학부모용 작성 화면의 주소 (교사용 화면의 「명단 · 설정」 탭에서 복사해 학부모께 보낸다)
+
+/** 지금 고른 학교의 양식으로 열리는 학부모용 화면 주소. */
+function parentPageUrl(): string {
+  const url = new URL('.', window.location.href);
+  url.hash = '';
+  url.search = '';
+  url.searchParams.set('mode', 'parent');
+  url.searchParams.set('school', schoolId);
+  return url.href;
+}
+
+function setupParentUrl(): void {
+  const field = document.getElementById('parent-url') as HTMLInputElement | null;
+  if (!field) return;
+  field.addEventListener('focus', () => field.select());
+  const copy = async (withMessage: boolean): Promise<void> => {
+    const url = parentPageUrl();
+    const school = findSchool(schoolId)?.name ?? '';
+    const message = `${school ? `[${school}] ` : ''}결석신고서를 직접 작성하실 수 있는 화면입니다.\n`
+      + '학생 정보와 결석 내용을 적고 서명하신 뒤, 인쇄해서 내시거나 「선생님께 보낼 링크」를 만들어 보내 주세요.';
+    const copied = await copyText(withMessage ? `${message}\n${url}` : url);
+    if (!copied) {
+      field.focus();
+      field.select();
+    }
+    setStatus(copied
+      ? (withMessage ? '안내 문구와 학부모용 주소를 복사했습니다.' : '학부모용 주소를 복사했습니다.')
+      : '복사하지 못했습니다. 주소를 직접 선택해 복사해 주세요.', !copied);
+  };
+  document.getElementById('btn-parent-url-copy')?.addEventListener('click', () => void copy(true));
+  document.getElementById('btn-parent-url-copy-link')?.addEventListener('click', () => void copy(false));
 }
 
 // ---------------------------------------------------------------------------
@@ -1251,7 +1349,7 @@ function restoreDraft(): void {
   const values = normalizeValues(draft?.values);
   // 제출일·확인일은 대개 적는 날이다 — 비어 있으면 오늘로 둔다.
   if (!values.submitDate) values.submitDate = todayValue();
-  if (!values.teacherDate) values.teacherDate = todayValue();
+  if (!values.teacherDate && !PARENT_MODE) values.teacherDate = todayValue();
   writeForm(values);
   daysManual = draft?.daysManual === true;
   queue = Array.isArray(draft?.queue) ? draft!.queue!.map(normalizeValues) : [];
@@ -1274,6 +1372,7 @@ async function initialize(): Promise<void> {
   setupDateSteps();
   setupActions();
   setupSigning();
+  setupParentUrl();
   setupPreviewEditing();
   // 폼 어디든 값이 바뀌면 미리보기를 다시 그린다 (명단 글상자는 폼 값이 아니다).
   formEl.addEventListener('input', (event) => {
@@ -1282,6 +1381,7 @@ async function initialize(): Promise<void> {
   formEl.addEventListener('submit', (event) => event.preventDefault());
   syncPeriod();
   signPanel?.sync();
+  parentPanel?.sync();
   syncConditionalFields();
   renderRoster();
   renderRecents();
@@ -1298,6 +1398,7 @@ async function initialize(): Promise<void> {
   await openSchool(schoolId, templateBytes, asked !== null && asked !== (remembered ?? DEFAULT_SCHOOL));
   schoolSelectEl.disabled = false;
   signPanel?.sync();
+  parentPanel?.sync();
   saveDraft();
   renderNow();
 
@@ -1306,7 +1407,31 @@ async function initialize(): Promise<void> {
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(fitPreviewZoom, 150);
   });
-  setStatus('준비되었습니다. 입력 폼에 적거나, 양식의 칸을 눌러 바로 고칠 수 있습니다.');
+  setStatus(PARENT_MODE
+    ? '준비되었습니다. 학생 정보와 결석 내용을 적고 서명한 뒤, 인쇄하거나 선생님께 링크로 보내세요.'
+    : '준비되었습니다. 입력 폼에 적거나, 양식의 칸을 눌러 바로 고칠 수 있습니다.');
+  await openIncomingReport();
+  // 이 화면을 열어 둔 탭에서 받은 링크를 열면 주소의 # 뒤만 바뀌고 새로 불러오지 않는다 — 그때도 연다.
+  window.addEventListener('hashchange', () => void openIncomingReport());
+}
+
+/**
+ * 학부모가 보낸 링크(…/?school=…#1.<비밀 값>.<신고서 내용>)로 들어왔으면 그 신고서를 연다 (교사용 화면에서만).
+ * 주소의 # 뒤는 곧바로 지운다 — 새로 고칠 때 또 열리지 않고, 학생 정보가 주소 표시줄과 방문 기록에 남지 않게.
+ */
+async function openIncomingReport(): Promise<void> {
+  if (PARENT_MODE) return;
+  const incoming = parseSignLink(window.location.hash);
+  if (!incoming) return;
+  try {
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
+  } catch { /* 주소를 못 고쳐도 여는 데는 지장이 없다 */ }
+  try {
+    await signPanel?.accept(incoming);
+  } catch (err) {
+    console.error('[absence-form] 받은 신고서 열기 실패:', err);
+    setStatus(`받은 결석신고서를 열지 못했습니다: ${describeError(err)}`, true);
+  }
 }
 
 initialize().catch((err) => {

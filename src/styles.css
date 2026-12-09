@@ -504,6 +504,66 @@ html, body {
 .sign .sign-card__copy { background: #2563eb; border-color: #1d4ed8; color: #fff; font-weight: 600; }
 .sign .sign-card__copy:hover { background: #1d4ed8; border-color: #1d4ed8; }
 
+/* ───────────── 누가 쓰는 화면인가 (교사용 · 학부모용 ?mode=parent) ───────────── */
+html[data-mode="parent"] [data-teacher-only] { display: none !important; }
+html:not([data-mode="parent"]) [data-parent-only] { display: none !important; }
+html[data-mode="parent"] .form-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* 학부모용: 직접 서명하는 칸 */
+.psign__area {
+  position: relative;
+  border: 2px dashed #9ca3af;
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+.psign__area canvas {
+  display: block;
+  width: 100%;
+  height: 150px;
+  touch-action: none; /* 서명하다가 화면이 끌려가지 않게 */
+  cursor: crosshair;
+}
+.psign__hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9ca3af;
+  font-size: 13px;
+  pointer-events: none;
+}
+.psign__hint[hidden] { display: none; }
+.psign__actions { display: flex; justify-content: flex-end; margin-top: 6px; }
+.psign__current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  background: #f0fdf4;
+  font-size: 12px;
+  color: #166534;
+}
+.psign__current[hidden] { display: none; }
+.psign__thumb { flex: 0 0 auto; width: 84px; height: 34px; object-fit: contain; border: 1px solid #d1fae5; border-radius: 6px; background: #fff; }
+.psign__current-text { flex: 1; min-width: 0; }
+
+/* 학부모용: 선생님께 보낼 링크 (교사용 설정 탭의 「학부모용 작성 화면」 주소도 같은 모양) */
+.psend__box { margin-top: 2px; }
+.psend__box[hidden] { display: none; }
+.psend__label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: #1e40af; }
+.psend input.psend__link { width: 100%; font-size: 12px; color: #4b5563; background: #f9fafb; text-overflow: ellipsis; }
+.psend__actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.sign .psend__copy { background: #2563eb; border-color: #1d4ed8; color: #fff; font-weight: 600; }
+.sign .psend__copy:hover { background: #1d4ed8; border-color: #1d4ed8; }
+
+/* 받은 목록에서 학부모가 직접 적어 보낸 신고서 */
+.sign-card__where--parent { background: #fef3c7; color: #92400e; }
+
 /* ───────────── 미리보기 ───────────── */
 .preview-pane { position: relative; overflow: hidden; background: #e5e7eb; }
 #scroll-container {
