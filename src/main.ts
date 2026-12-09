@@ -8,7 +8,8 @@ import type { WasmBridge } from '@/core/wasm-bridge';
 import type { CanvasView } from '@/view/canvas-view';
 import { createWasmBridge, fetchTemplateBytes } from './template-loader';
 import { mountPreview, redrawPreview } from './preview';
-import { preloadFonts, registerFontFaces } from './fonts';
+import { preloadFonts, registerFontFaces, webFontsFor } from './fonts';
+import { templateFontFaces } from './template-fonts.ts';
 import { printPdf, renderFirstPagePng, type PdfSaveResult } from './print-pdf';
 import { buildHwpx, openTemplate, type AbsenceTemplate } from './absence-document.ts';
 import { DEFAULT_MARK, emptyValues, fieldLabel, type AbsenceValues, type FillSpot } from './absence-fill.ts';
@@ -329,8 +330,8 @@ function setupPanelToggle(): void {
     toggle.setAttribute('aria-expanded', String(!collapsed));
     label.textContent = collapsed ? '입력 폼 열기' : '입력 폼 접기';
   };
-  // 휴대폰에서는 미리보기가 먼저 보이게 접어 둔다.
-  setCollapsed(window.matchMedia('(max-width: 800px)').matches);
+  // 휴대폰에서는 미리보기가 먼저 보이게 접어 둔다. 학부모용은 적는 것이 먼저이므로 입력 폼부터 보인다.
+  setCollapsed(window.matchMedia('(max-width: 800px)').matches && !PARENT_MODE);
   toggle.addEventListener('click', () => setCollapsed(!body.classList.contains('panel-collapsed')));
   revealPreview = () => {
     if (window.matchMedia('(max-width: 800px)').matches) setCollapsed(true);
@@ -676,7 +677,13 @@ function reopenQueued(index: number): void {
 // ---------------------------------------------------------------------------
 // 미리보기
 
+/** 한글 엔진 — 미리보기·인쇄·내려받기에 쓴다. 크기가 커서(받는 양 약 11MB) 입력 폼을 연 뒤에 온다. */
 let wasm: WasmBridge | null = null;
+/** 엔진을 얼마나 받았나 (0~100) · 받지 못했나 */
+let enginePercent = 0;
+let engineFailed = false;
+/** 지금 양식이 쓰는 글꼴을 다 받았나 — 글자 폭을 재서 자리를 잡으므로 그리기 전에 와 있어야 한다 */
+let fontsReady: Promise<void> = Promise.resolve();
 let template: AbsenceTemplate | null = null;
 let canvasView: CanvasView | null = null;
 let renderTimer = 0;
@@ -1101,8 +1108,17 @@ async function withOutputDocument<T>(records: AbsenceValues[], work: () => Promi
   }
 }
 
+/** 내려받기·인쇄는 엔진이 있어야 한다 — 아직 받는 중이면 그렇다고 알린다. */
+function engineOrExplain(): boolean {
+  if (wasm) return true;
+  setStatus(engineFailed
+    ? FAILED_MESSAGE
+    : `한글 엔진을 받는 중입니다 (${enginePercent}%). 미리보기가 뜨면 내려받기·인쇄를 할 수 있습니다.`, engineFailed);
+  return false;
+}
+
 async function downloadHwpx(): Promise<void> {
-  if (!wasm || !template) return;
+  if (!template || !engineOrExplain()) return;
   const records = outputRecords();
   const fileName = `${fileBaseName(records)}.hwpx`;
   await withOutputDocument(records, async () => {
@@ -1126,7 +1142,7 @@ function describePdfResult(result: PdfSaveResult, fileName: string): string {
 }
 
 async function printReport(): Promise<void> {
-  if (!wasm || !template) return;
+  if (!template || !engineOrExplain()) return;
   const records = outputRecords();
   const fileName = `${fileBaseName(records)}.pdf`;
   const result = await withOutputDocument(records, () => printPdf(wasm!, fileName));
@@ -1277,11 +1293,10 @@ function followAskedSchool(id: string): void {
  */
 async function openSchool(id: string, bytes: Uint8Array, rename: boolean): Promise<void> {
   const opened = openTemplate(bytes);
-  // 양식이 쓰는 글꼴을 마저 받은 뒤 그린다 (글자 폭을 재서 자리를 잡으므로 글꼴이 먼저 와 있어야 한다).
-  if (wasm) {
-    const info = wasm.loadDocument(bytes, `${id}.hwpx`);
-    await preloadFonts(info.fontsUsed ?? []);
-  }
+  // 이 양식이 쓰는 글꼴만 받는다 (양식에 이름만 적혀 있고 쓰지 않는 글꼴까지 받으면 수 MB 가 더 든다).
+  // 엔진이 이미 와 있으면(학교 바꾸기) 글꼴까지 받고 나서 그린다 — 글자 폭을 재서 자리를 잡기 때문이다.
+  fontsReady = preloadFonts(webFontsFor(templateFontFaces(opened.headerXml, opened.sectionXml)));
+  if (wasm) await fontsReady;
   const before = template?.schoolName ?? '';
   template = opened;
   schoolId = id;
@@ -1387,32 +1402,84 @@ async function initialize(): Promise<void> {
   renderRecents();
   renderQueue();
 
-  // 글꼴·엔진·양식을 한꺼번에 받는다 — 차례로 받으면 그 합만큼 첫 화면이 늦다.
-  const [bridge, templateBytes] = await Promise.all([
-    createWasmBridge(),
-    fetchSchoolTemplate(schoolId),
-    preloadFonts(),
-  ]);
-  wasm = bridge;
+  // 엔진(받는 양 약 11MB)은 미리보기·인쇄·내려받기에만 쓴다 — 기다리지 않고 뒤에서 받는다.
+  const engine = loadEngine();
+  // 입력 폼은 양식 파일(100KB 안팎)만 있으면 쓸 수 있다.
+  const templateBytes = await fetchSchoolTemplate(schoolId);
   // 주소로 다른 학교를 정해 들어왔으면 학교를 바꾼 것으로 본다 (학교 이름 칸도 그 학교로).
   await openSchool(schoolId, templateBytes, asked !== null && asked !== (remembered ?? DEFAULT_SCHOOL));
   schoolSelectEl.disabled = false;
   signPanel?.sync();
   parentPanel?.sync();
   saveDraft();
-  renderNow();
+  renderNow(); // 엔진이 먼저 와 있었으면 여기서 그린다. 아니면 엔진이 오는 대로 그린다.
+  // 그린 뒤에야 받기 시작한 글꼴(엔진이 대신 쓰는 글꼴)이 오면 다시 그린다 — 처음에는 다른 글꼴의 폭으로 잰 것이다.
+  document.fonts?.addEventListener?.('loadingdone', () => {
+    if (!wasm || !canvasView) return;
+    window.clearTimeout(renderTimer);
+    renderTimer = window.setTimeout(renderNow, 80);
+  });
 
   let resizeTimer = 0;
   window.addEventListener('resize', () => {
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(fitPreviewZoom, 150);
   });
-  setStatus(PARENT_MODE
-    ? '준비되었습니다. 학생 정보와 결석 내용을 적고 서명한 뒤, 인쇄하거나 선생님께 링크로 보내세요.'
-    : '준비되었습니다. 입력 폼에 적거나, 양식의 칸을 눌러 바로 고칠 수 있습니다.');
+  // 엔진이 이미 왔으면 준비 끝, 받지 못했으면 그 알림을 그대로 둔다(덮어쓰지 않는다).
+  if (wasm) setStatus(READY_MESSAGE);
+  else if (engineFailed) setStatus(FAILED_MESSAGE, true);
+  else setStatus(WAITING_MESSAGE);
   await openIncomingReport();
   // 이 화면을 열어 둔 탭에서 받은 링크를 열면 주소의 # 뒤만 바뀌고 새로 불러오지 않는다 — 그때도 연다.
   window.addEventListener('hashchange', () => void openIncomingReport());
+  await engine;
+}
+
+const READY_MESSAGE = PARENT_MODE
+  ? '준비되었습니다. 학생 정보와 결석 내용을 적고 서명한 뒤, 인쇄하거나 선생님께 링크로 보내세요.'
+  : '준비되었습니다. 입력 폼에 적거나, 양식의 칸을 눌러 바로 고칠 수 있습니다.';
+/** 입력 폼은 열렸는데 엔진이 아직 오지 않았을 때 */
+const WAITING_MESSAGE = '바로 적으셔도 됩니다. 미리보기는 준비되는 대로 뜹니다.';
+/** 엔진을 받지 못했을 때 — 적는 것은 되지만 미리보기·인쇄·내려받기가 안 된다 */
+const FAILED_MESSAGE = '한글 엔진을 받지 못해 미리보기·인쇄·내려받기를 할 수 없습니다. 인터넷 연결을 확인하고 새로 고쳐 주세요.';
+
+/** 미리보기 자리에 엔진을 얼마나 받았는지 보여 준다. */
+function showEngineProgress(fraction: number): void {
+  enginePercent = Math.max(enginePercent, Math.min(100, Math.round(fraction * 100)));
+  const bar = document.getElementById('engine-progress') as HTMLProgressElement | null;
+  if (bar) bar.value = enginePercent;
+  const text = document.getElementById('engine-loading-text');
+  if (text) text.textContent = enginePercent >= 100 ? '다 받았습니다. 미리보기를 그리는 중…' : `한글 엔진을 받는 중… ${enginePercent}%`;
+}
+
+/**
+ * 엔진을 받아 미리보기를 띄운다. 입력 폼은 이것을 기다리지 않는다 —
+ * 적기·서명·링크 만들기는 엔진 없이도 되고, 미리보기·인쇄·내려받기만 엔진이 온 뒤에 된다.
+ */
+async function loadEngine(): Promise<void> {
+  const box = document.getElementById('engine-loading');
+  const started = performance.now();
+  try {
+    const bridge = await createWasmBridge(showEngineProgress);
+    // 양식이 쓰는 글꼴까지 받은 뒤에 그린다. 그 사이에 학교를 바꿨으면 그 양식의 글꼴을 기다린다.
+    for (let waited: Promise<void> | null = null; waited !== fontsReady;) {
+      waited = fontsReady;
+      await waited;
+    }
+    wasm = bridge;
+    renderNow();
+    if (box) box.hidden = true;
+    // 오래 걸렸으면 왔다고 알린다. 금방 왔으면(브라우저가 기억해 둔 엔진) 「기다리는 중」 알림만 바꿔 둔다.
+    if (template && performance.now() - started > 2500) setStatus('미리보기가 준비되었습니다.');
+    else if (statusEl.textContent === WAITING_MESSAGE) setStatus(READY_MESSAGE);
+  } catch (err) {
+    engineFailed = true;
+    console.error('[absence-form] 엔진 받기 실패:', err);
+    box?.classList.add('is-failed');
+    const text = document.getElementById('engine-loading-text');
+    if (text) text.textContent = `한글 엔진을 받지 못했습니다. 인터넷 연결을 확인하고 새로 고쳐 주세요. 적어 둔 내용은 남아 있습니다. (${describeError(err)})`;
+    setStatus(FAILED_MESSAGE, true);
+  }
 }
 
 /**

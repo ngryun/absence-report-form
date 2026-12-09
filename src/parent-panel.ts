@@ -36,8 +36,11 @@ export interface ParentPanel {
 }
 
 const SENT_KEY = 'absence-report-form:parent:sent:v1';
-/** 서명을 다 쓴 뒤 신고서에 넣기까지 기다리는 시간 — 획과 획 사이에 넣었다 뺐다 하지 않게 */
-const APPLY_DELAY_MS = 600;
+/**
+ * 서명을 다 쓴 뒤 신고서에 넣기까지 기다리는 시간 — 획과 획 사이에 넣었다 뺐다 하지 않게.
+ * 넣을 때 미리보기를 다시 그리느라 화면이 잠깐 바쁘므로, 다음 획을 쓰려는 참에 걸리지 않게 넉넉히 둔다.
+ */
+const APPLY_DELAY_MS = 1200;
 
 /** 만들어 둔 링크 — 내용·서명이 그대로면 다시 만들지 않고 이것을 보여 준다 (서명을 또 올리지 않는다). */
 interface SentLink { link: string; key: string }
@@ -93,7 +96,6 @@ export function setupParentPanel(host: ParentPanelHost): ParentPanel {
     host.status('서명을 뺐습니다.');
   }
   el('btn-parent-pad-clear').addEventListener('click', removeSign);
-  el('btn-parent-sign-remove').addEventListener('click', removeSign);
 
   // -------------------------------------------------------------------------
   // 선생님께 보내기

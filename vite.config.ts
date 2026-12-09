@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const upstreamSrc = resolve(__dirname, 'src/upstream');
 const rhwpCore = normalizePath(require.resolve('@rhwp/core/rhwp.js'));
 const rhwpCoreDir = dirname(rhwpCore);
+const rhwpWasm = normalizePath(resolve(rhwpCoreDir, 'rhwp_bg.wasm'));
 const fontAssetsDir = resolve(__dirname, 'assets/fonts');
 
 /** /fonts/*.woff2 를 assets/fonts/ 에서 직접 서빙하고, 빌드 시 출력 폴더(기본 dist/)의 fonts/ 로 복사한다. */
@@ -73,6 +74,8 @@ function decodePath(path: string): string {
 export default defineConfig({
   base: './',
   plugins: [fontAssets(), engineNotices()],
+  // 엔진 파일의 크기 — 받는 동안 「몇 % 받았는지」 보여 주는 데 쓴다 (template-loader.ts).
+  define: { __RHWP_WASM_BYTES__: String(statSync(rhwpWasm).size) },
   build: {
     // 화면이 둘이다 — 교사용(index.html)과, 학부모가 휴대전화로 여는 확인·서명 화면(sign.html, 한글 엔진 없이 가볍게).
     rollupOptions: {
@@ -82,6 +85,8 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@wasm/rhwp.js', replacement: rhwpCore },
+      // 엔진 파일의 주소만 얻을 때 쓴다 (`@wasm/rhwp_bg.wasm?url`). 뒤에 ?url 이 붙으므로 정규식으로 맞춘다.
+      { find: /^@wasm\/rhwp_bg\.wasm/, replacement: rhwpWasm },
       { find: '@upstream', replacement: upstreamSrc },
       { find: '@', replacement: upstreamSrc },
     ],

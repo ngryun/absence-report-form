@@ -115,17 +115,17 @@
               <fieldset id="parent-sign-fieldset" class="sign psign" data-parent-only>
                 <legend>보호자 서명</legend>
                 <p class="field-hint">아래 칸에 서명하면 신고서의 (인) 자리에 들어갑니다. 인쇄한 뒤 종이에 직접 서명·날인하실 거면 비워 두세요.</p>
-                <div id="parent-sign-current" class="psign__current" hidden>
-                  <img id="parent-sign-thumb" class="psign__thumb" alt="넣은 서명" />
-                  <span class="psign__current-text">신고서에 들어간 서명입니다.</span>
-                  <button type="button" id="btn-parent-sign-remove">서명 빼기</button>
-                </div>
                 <div class="psign__area">
                   <canvas id="parent-pad" role="img" aria-label="서명 쓰는 칸"></canvas>
                   <span id="parent-pad-hint" class="psign__hint" aria-hidden="true">여기에 손가락으로 서명해 주세요</span>
                 </div>
-                <div class="psign__actions">
-                  <button type="button" id="btn-parent-pad-clear">다시 쓰기</button>
+                <!-- 넣은 서명 표시는 서명 칸 아래, 늘 같은 높이의 줄에 둔다 — 쓰는 도중에 나타나도 서명 칸이 밀리지 않게. -->
+                <div class="psign__foot">
+                  <div id="parent-sign-current" class="psign__current" hidden>
+                    <img id="parent-sign-thumb" class="psign__thumb" alt="넣은 서명" />
+                    <span class="psign__current-text">신고서에 넣었습니다</span>
+                  </div>
+                  <button type="button" id="btn-parent-pad-clear">지우고 다시 쓰기</button>
                 </div>
               </fieldset>
 
@@ -291,6 +291,13 @@
         <div id="page-warning" class="page-warning" role="alert" hidden></div>
         <div id="scroll-container">
           <div id="scroll-content"></div>
+        </div>
+        <!-- 한글 엔진(받는 양 약 11MB)이 올 때까지 미리보기 자리에 보인다. 입력 폼은 그동안에도 쓸 수 있다. -->
+        <div id="engine-loading" class="engine-loading">
+          <p class="engine-loading__title">미리보기를 준비하는 중입니다</p>
+          <progress id="engine-progress" max="100" value="0" aria-label="한글 엔진 받는 중"></progress>
+          <p id="engine-loading-text" class="engine-loading__text">한글 엔진을 받는 중…</p>
+          <p class="engine-loading__note">처음 한 번만 오래 걸립니다. <b>기다리지 않고 바로 적으셔도 됩니다.</b></p>
         </div>
         <button type="button" id="btn-spot-hints" class="hint-toggle" aria-pressed="true" title="양식에서 눌러 고칠 수 있는 칸을 점선으로 보여 줍니다. 꺼도 누르면 고칠 수 있고, 내려받는 파일·인쇄에는 나오지 않습니다.">✏️ 누르는 칸 표시</button>
         <nav class="mobile-toolbar" aria-label="빠른 작업">

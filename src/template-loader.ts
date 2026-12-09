@@ -1,12 +1,43 @@
+import init from '@wasm/rhwp.js';
+import wasmUrl from '@wasm/rhwp_bg.wasm?url';
 import { WasmBridge } from '@/core/wasm-bridge';
 
+/** 엔진 파일의 크기(압축을 푼 것) — vite.config.ts 가 빌드할 때 넣는다. */
+declare const __RHWP_WASM_BYTES__: number;
+
+/** 응답 본문을 따로 읽으며 얼마나 받았는지 센다 (0~1). 본문 자체는 엔진이 읽는다. */
+async function watchProgress(copy: Response, onProgress: (fraction: number) => void): Promise<void> {
+  const total = typeof __RHWP_WASM_BYTES__ === 'number' && __RHWP_WASM_BYTES__ > 0 ? __RHWP_WASM_BYTES__ : 0;
+  const reader = copy.body?.getReader();
+  if (!reader || total === 0) return;
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    received += value.byteLength;
+    onProgress(Math.min(1, received / total));
+  }
+}
+
 /**
- * HWP 엔진(WASM)을 받아 초기화한다. 문서는 아직 열지 않는다.
- * main.ts 가 글꼴·양식 파일과 함께 받기 시작한다 — 차례로 받으면 그 합만큼 첫 화면이 늦다.
+ * HWP 엔진(WASM, 받는 크기 약 11MB)을 받아 초기화한다. 문서는 아직 열지 않는다.
+ * main.ts 는 이것을 기다리지 않고 입력 폼부터 연다 — 엔진은 미리보기·인쇄·내려받기에만 쓴다.
+ *
+ * 엔진이 스스로 받게 두지 않고 여기서 받아 넘기는 것은 얼마나 받았는지 보여 주려는 것이다.
+ * 응답을 그대로 넘기므로 받으면서 바로 풀고(스트리밍 컴파일), 브라우저가 풀어 둔 것을 기억하는 것도 그대로다.
  */
-export async function createWasmBridge(): Promise<WasmBridge> {
+export async function createWasmBridge(onProgress: (fraction: number) => void = () => {}): Promise<WasmBridge> {
+  const response = await fetch(wasmUrl);
+  if (!response.ok) throw new Error(`서버 응답 ${response.status} ${response.statusText}`.trim());
+  try {
+    void watchProgress(response.clone(), onProgress).catch(() => {});
+  } catch {
+    // 본문을 나눠 읽지 못하는 브라우저 — 진행률 없이 받는다
+  }
+  await init({ module_or_path: response });
+  onProgress(1);
   const wasm = new WasmBridge();
-  await wasm.initialize();
+  await wasm.initialize(); // 엔진은 이미 초기화되어 있어 곧바로 끝난다
   return wasm;
 }
 

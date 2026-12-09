@@ -59,8 +59,26 @@ const FONT_LIST: FontEntry[] = [
   { name: '고운돋움', file: '/fonts/GowunDodum-Regular.woff2' },
 ];
 
-/** 결석신고서 양식이 쓰는 글꼴 — 문서를 열어 줄 폭을 재기 전에 다 받아 둔다 (굴림체 → D2Coding 고정폭). */
-const CRITICAL_FONTS = new Set(['굴림체', '돋움', '맑은 고딕', '함초롬바탕', '함초롬돋움', 'HY신명조', 'HY견명조']);
+const KNOWN_FONTS = new Set(FONT_LIST.map((font) => font.name));
+
+/**
+ * 양식이 쓰는 글꼴 이름들을 미리 받아 둘 웹 글꼴 이름으로 바꾼다.
+ * 표에 없는 글꼴(휴먼명조·윤고딕 …)은 엔진이 대신 쓰는 것으로 — 명조류는 바탕, 그 밖은 맑은 고딕.
+ */
+export function webFontsFor(faces: Iterable<string>): string[] {
+  const names = new Set<string>();
+  for (const face of faces) {
+    if (KNOWN_FONTS.has(face)) names.add(face);
+    else names.add(/명조|바탕|궁서|batang|myeongjo|serif|times|palatino/i.test(face) ? '바탕' : '맑은 고딕');
+  }
+  return [...names];
+}
+
+/** 그 글꼴들을 받으려면 내려받아야 하는 파일들 (여러 이름이 한 파일을 가리킨다) */
+export function fontFilesFor(names: Iterable<string>): string[] {
+  const wanted = new Set(names);
+  return [...new Set(FONT_LIST.filter((font) => wanted.has(font.name)).map((font) => font.file))];
+}
 
 let registered = false;
 const loadedFiles = new Set<string>();
@@ -90,12 +108,13 @@ export function registerFontFaces(): void {
 }
 
 /**
- * 문서가 실제로 쓰는 폰트들 + critical 폰트를 적극적으로 미리 로드.
+ * 문서가 실제로 쓰는 폰트들을 적극적으로 미리 로드 — 글자 폭을 재서 자리를 잡으므로 그리기 전에 와 있어야 한다.
+ * (예전에는 여기에 늘 받는 글꼴 일곱 가지를 더했는데, 양식마다 쓰는 글꼴이 달라 안 쓰는 것까지 받고 있었다.)
  * 매칭되지 않는 폰트는 조용히 건너뛴다.
  */
 export async function preloadFonts(docFonts: string[] = []): Promise<void> {
   registerFontFaces();
-  const wanted = new Set<string>([...docFonts, ...CRITICAL_FONTS]);
+  const wanted = new Set<string>(docFonts);
   const targets = FONT_LIST.filter((f) => wanted.has(f.name) && !loadedFiles.has(f.file));
   if (targets.length === 0) return;
   // 같은 woff2 파일을 여러 별칭에 매핑하므로 파일 단위로 중복 제거
