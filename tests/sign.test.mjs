@@ -321,10 +321,9 @@ test('요청 찾기: 같은 내용으로 받은 서명과 기다리는 요청 �
   // 기다리는 요청: 가장 최근에 보낸 것
   assert.equal(waitingRequestFor(list, report), waiting);
   assert.equal(waitingRequestFor(list, pickShared(sampleValues({ studentName: '김철수', number: '7' }))), undefined);
-  // 늘어놓기: 지금 보는 신고서의 것(완료 → 대기), 그다음 완료(최근 서명부터) → 쓸 수 없는 것 → 대기
-  const current = (request) => request.report.studentName === '홍길동';
-  assert.deepEqual(orderRequests(list, current), [second, first, waiting, older, other, bad]);
-  assert.deepEqual(orderRequests(list, () => false), [second, first, other, bad, waiting, older]);
+  // 늘어놓기: 완료(최근 서명부터) → 쓸 수 없는 것 → 대기(최근 요청부터).
+  // 어느 신고서를 보고 있는지는 순서에 넣지 않는다 — 카드를 누를 때마다 자리가 바뀌면 헷갈린다.
+  assert.deepEqual(orderRequests(list), [second, first, other, bad, waiting, older]);
   assert.deepEqual(list, [older, other, first, waiting, bad, second], '원래 목록의 순서는 건드리지 않는다');
 });
 

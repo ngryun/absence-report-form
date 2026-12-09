@@ -115,13 +115,15 @@ export function waitingRequestFor(list: SignRequest[], report: SharedReport): Si
 const STATE_ORDER: Record<RequestState, number> = { signed: 0, rejected: 1, waiting: 2 };
 
 /**
- * 목록에 늘어놓는 순서 — 지금 보고 있는 신고서의 요청을 맨 위에, 그 아래로 서명 완료(최근에 받은 것부터),
- * 쓸 수 없는 것, 기다리는 것(최근에 요청한 것부터).
+ * 목록에 늘어놓는 순서 — 서명 완료(최근에 받은 것부터), 쓸 수 없는 것, 기다리는 것(최근에 요청한 것부터).
+ *
+ * 지금 보고 있는 신고서가 어느 것인지는 순서에 넣지 않는다. 카드의 「결석신고서 확인」을 누를 때마다
+ * 그 카드가 맨 위로 올라가면, 누른 카드가 손 밑에서 사라지고 다른 카드가 그 자리에 와서 헷갈린다 —
+ * 보는 중인 카드는 자리는 그대로 두고 테두리와 「보는 중」 표시로만 알린다.
  */
-export function orderRequests(list: SignRequest[], isCurrent: (request: SignRequest) => boolean): SignRequest[] {
+export function orderRequests(list: SignRequest[]): SignRequest[] {
   return [...list].sort((a, b) =>
-    Number(isCurrent(b)) - Number(isCurrent(a))
-    || STATE_ORDER[requestState(a)] - STATE_ORDER[requestState(b)]
+    STATE_ORDER[requestState(a)] - STATE_ORDER[requestState(b)]
     || signedTime(b).localeCompare(signedTime(a))
     || b.createdAt - a.createdAt);
 }

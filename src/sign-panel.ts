@@ -281,7 +281,7 @@ export function setupSignPanel(host: SignPanelHost): SignPanel {
     const signed = signedFor(values);
     const waiting = filled ? waitingRequestFor(requests, shared) : undefined;
     const now = Date.now();
-    const ordered = orderRequests(requests, isCurrent);
+    const ordered = orderRequests(requests);
 
     // 글자를 칠 때마다 불리므로, 보이는 것이 그대로면 다시 그리지 않는다.
     const look = JSON.stringify([
