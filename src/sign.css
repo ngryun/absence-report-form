@@ -98,35 +98,7 @@ body {
   font-weight: 600;
   cursor: pointer;
 }
-.pad__area {
-  position: relative;
-  border: 2px dashed #9ca3af;
-  border-radius: 12px;
-  background: #fff;
-  overflow: hidden;
-}
-.pad__area canvas {
-  display: block;
-  width: 100%;
-  height: 190px;
-  touch-action: none;
-  cursor: crosshair;
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-}
-.pad__hint {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 16px;
-  color: #9ca3af;
-  font-size: 15px;
-  text-align: center;
-  pointer-events: none;
-}
+.pad__note { margin: 8px 2px 0; font-size: 14px; color: #4b5563; }
 
 .form-error {
   margin: 12px 0 0;

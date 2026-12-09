@@ -1,0 +1,175 @@
+/* 서명 전용 화면 (sign-screen.ts) 과 그것을 여는 「서명하기」 단추 — 서명 링크 화면과 학부모용 작성 화면이 같이 쓴다. */
+
+/* ───────────── 여는 단추 · 쓴 서명 보기 ───────────── */
+button.sign-open {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 3px;
+  width: 100%;
+  min-height: 112px;
+  padding: 12px;
+  border: 2px dashed #93c5fd;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font: inherit;
+  cursor: pointer;
+}
+button.sign-open:hover { background: #dbeafe; border-color: #60a5fa; }
+button.sign-open:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+button.sign-open b { font-size: 18px; font-weight: 700; }
+button.sign-open small { font-size: 13px; color: #3b82f6; }
+button.sign-open[hidden] { display: none; }
+
+.sign-view {
+  display: grid;
+  place-items: center;
+  min-height: 112px;
+  padding: 10px;
+  border: 1.5px solid #2563eb;
+  border-radius: 12px;
+  background: #fff;
+}
+.sign-view[hidden] { display: none; }
+.sign-view img { display: block; max-width: 100%; max-height: 120px; }
+
+/* ───────────── 서명 화면 ───────────── */
+html.sign-screen-open, html.sign-screen-open body { overflow: hidden; overscroll-behavior: none; }
+
+.sign-screen {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1000;
+  overflow: hidden;
+  background: #e5e7eb;
+  color: #111827;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.sign-screen[hidden] { display: none; }
+.sign-screen:focus { outline: none; }
+.sign-screen *, .sign-screen { box-sizing: border-box; }
+
+.sign-screen__stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+}
+.sign-screen__top { display: flex; flex-direction: column; gap: 2px; }
+.sign-screen__title { font-size: 18px; font-weight: 700; }
+.sign-screen__turn { font-size: 13px; color: #6b7280; }
+
+.sign-screen__pad {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 440px;
+  border: 2px solid #9ca3af;
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
+}
+.sign-screen__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+.sign-screen__hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  padding: 0 16px;
+  color: #9ca3af;
+  text-align: center;
+  pointer-events: none;
+}
+.sign-screen__hint[hidden] { display: none; }
+.sign-screen__hint b { font-size: 19px; font-weight: 700; }
+.sign-screen__hint span { font-size: 14px; }
+
+.sign-screen__bar { display: flex; align-items: stretch; gap: 8px; }
+.sign-screen__gap { flex: 1 1 0; }
+/* 이 화면을 쓰는 쪽의 단추 모양(.sign button 등)에 지지 않게 한 겹 더 좁혀 쓴다 */
+.sign-screen .sign-screen__btn {
+  min-height: 48px;
+  margin: 0;
+  padding: 10px 13px;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  background: #fff;
+  color: #374151;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.sign-screen .sign-screen__btn:active { background: #f3f4f6; }
+.sign-screen .sign-screen__btn:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.sign-screen .sign-screen__btn--ok { border-color: #2563eb; background: #2563eb; color: #fff; font-weight: 700; }
+.sign-screen .sign-screen__btn--ok:active { background: #1d4ed8; }
+.sign-screen .sign-screen__btn--ok:disabled { border-color: #93a3b8; background: #93a3b8; opacity: 1; cursor: not-allowed; }
+
+/* 휴대전화 세로 — 서명 칸은 4:3, 단추는 두 줄 (지우기 둘 / 취소 · 완료) */
+.sign-screen.is-tall .sign-screen__stage {
+  gap: 10px;
+  padding: calc(12px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom));
+}
+.sign-screen.is-tall .sign-screen__pad { flex: none; aspect-ratio: 4 / 3; max-height: calc(100% - 200px); }
+.sign-screen.is-tall .sign-screen__bar { flex-wrap: wrap; }
+.sign-screen.is-tall .sign-screen__gap { display: none; }
+.sign-screen.is-tall .sign-screen__btn { flex: 1 1 calc(50% - 4px); order: 1; }
+.sign-screen.is-tall .sign-screen__btn:first-child { order: 2; flex: 0 1 30%; min-height: 54px; }
+.sign-screen.is-tall .sign-screen__btn--ok { order: 3; flex: 1 1 0; min-height: 54px; font-size: 17px; }
+
+/* 휴대전화 가로 — 서명 칸을 넓게, 단추는 오른쪽 세로 줄 */
+.sign-screen.is-wide .sign-screen__stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 6px 10px;
+  padding: 8px max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
+}
+.sign-screen.is-wide .sign-screen__top { grid-column: 1 / -1; }
+.sign-screen.is-wide .sign-screen__title { font-size: 15px; }
+.sign-screen.is-wide .sign-screen__turn { display: none; }
+.sign-screen.is-wide .sign-screen__pad { max-height: none; }
+.sign-screen.is-wide .sign-screen__bar { flex-direction: column-reverse; gap: 6px; }
+.sign-screen.is-wide .sign-screen__gap { display: none; }
+.sign-screen.is-wide .sign-screen__btn { flex: 1 1 0; min-height: 36px; padding: 4px 6px; font-size: 14px; }
+.sign-screen.is-wide .sign-screen__btn--ok { flex: 1.6 1 0; }
+
+/* 태블릿 · 컴퓨터 — 가운데 창 */
+.sign-screen.is-box { display: grid; place-items: center; padding: 16px; background: rgba(17, 24, 39, 0.55); }
+.sign-screen.is-box .sign-screen__stage {
+  position: static;
+  width: min(720px, 100%);
+  gap: 10px;
+  padding: 16px 18px 14px;
+  border-radius: 16px;
+  background: #f3f4f6;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+.sign-screen.is-box .sign-screen__pad { flex: none; height: clamp(200px, 38vw, 280px); }
+.sign-screen.is-box .sign-screen__turn { display: none; }

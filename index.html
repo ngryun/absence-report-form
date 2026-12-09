@@ -12,6 +12,7 @@
     if (new URLSearchParams(location.search).get('mode') === 'parent') document.documentElement.dataset.mode = 'parent';
   </script>
   <link rel="stylesheet" href="/src/styles.css" />
+  <link rel="stylesheet" href="/src/sign-screen.css" />
 </head>
 <body>
   <div id="app">
@@ -114,18 +115,19 @@
               <!-- ───────────── 학부모용 화면에만: 직접 서명 · 선생님께 보내기 (parent-panel.ts) ───────────── -->
               <fieldset id="parent-sign-fieldset" class="sign psign" data-parent-only>
                 <legend>보호자 서명</legend>
-                <p class="field-hint">아래 칸에 서명하면 신고서의 (인) 자리에 들어갑니다. 인쇄한 뒤 종이에 직접 서명·날인하실 거면 비워 두세요.</p>
-                <div class="psign__area">
-                  <canvas id="parent-pad" role="img" aria-label="서명 쓰는 칸"></canvas>
-                  <span id="parent-pad-hint" class="psign__hint" aria-hidden="true">여기에 손가락으로 서명해 주세요</span>
-                </div>
-                <!-- 넣은 서명 표시는 서명 칸 아래, 늘 같은 높이의 줄에 둔다 — 쓰는 도중에 나타나도 서명 칸이 밀리지 않게. -->
-                <div class="psign__foot">
-                  <div id="parent-sign-current" class="psign__current" hidden>
+                <p class="field-hint">「서명하기」를 눌러 서명하면 신고서의 (인) 자리에 들어갑니다. 인쇄한 뒤 종이에 직접 서명·날인하실 거면 비워 두세요.</p>
+                <!-- 서명은 따로 여는 화면에서만 받는다 (sign-screen.ts) — 화면을 밀다가 잘못 그어지지 않게. -->
+                <button type="button" id="btn-parent-sign-open" class="sign-open">
+                  <b>서명하기</b>
+                  <small id="parent-sign-open-hint">누르면 서명 화면이 크게 열립니다</small>
+                </button>
+                <div id="parent-sign-foot" class="psign__foot" hidden>
+                  <div class="psign__current">
                     <img id="parent-sign-thumb" class="psign__thumb" alt="넣은 서명" />
                     <span class="psign__current-text">신고서에 넣었습니다</span>
                   </div>
-                  <button type="button" id="btn-parent-pad-clear">지우고 다시 쓰기</button>
+                  <button type="button" id="btn-parent-sign-again">다시 서명</button>
+                  <button type="button" id="btn-parent-pad-clear">서명 빼기</button>
                 </div>
               </fieldset>
 

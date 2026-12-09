@@ -15,6 +15,8 @@ export interface SignaturePad {
   /** 아직 쓴 것이 없다 (톡 찍힌 점 하나는 서명으로 치지 않는다) */
   isEmpty(): boolean;
   clear(): void;
+  /** 마지막에 쓴 한 획을 지운다 */
+  undo(): void;
   /** 서명 그림 — PNG 를 base64 로. 비었으면 null */
   toPng(): string | null;
 }
@@ -229,6 +231,17 @@ export function createSignaturePad(canvas: HTMLCanvasElement, onChange: () => vo
       current = null;
       activePointer = -1;
       predicted = [];
+      rebuild();
+      schedule();
+      onChange();
+    },
+    undo() {
+      if (strokes.length === 0) return;
+      if (strokes.pop() === current) {
+        current = null;
+        activePointer = -1;
+        predicted = [];
+      }
       rebuild();
       schedule();
       onChange();

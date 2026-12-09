@@ -10,7 +10,7 @@ import { encodeReport, parseSignLink, pickShared, prepareReport, type ShareOptio
 import { requestTitle } from './sign-requests.ts';
 import { RETENTION_DAYS, saveSignature, signingConfigured } from './sign-server.ts';
 import { copyText, isLocalOnly } from './sign-panel.ts';
-import { createSignaturePad } from './signature-pad.ts';
+import { signScreen } from './sign-screen.ts';
 
 export interface ParentPanelHost {
   /** 지금 폼의 값 */
@@ -36,12 +36,6 @@ export interface ParentPanel {
 }
 
 const SENT_KEY = 'absence-report-form:parent:sent:v1';
-/**
- * 서명을 다 쓴 뒤 신고서에 넣기까지 기다리는 시간 — 획과 획 사이에 넣었다 뺐다 하지 않게.
- * 넣을 때 미리보기를 다시 그리느라 화면이 잠깐 바쁘므로, 다음 획을 쓰려는 참에 걸리지 않게 넉넉히 둔다.
- */
-const APPLY_DELAY_MS = 1200;
-
 /** 만들어 둔 링크 — 내용·서명이 그대로면 다시 만들지 않고 이것을 보여 준다 (서명을 또 올리지 않는다). */
 interface SentLink { link: string; key: string }
 
@@ -56,9 +50,9 @@ function appUrl(): string {
 }
 
 export function setupParentPanel(host: ParentPanelHost): ParentPanel {
-  const currentEl = el('parent-sign-current');
+  const openButton = el<HTMLButtonElement>('btn-parent-sign-open');
+  const footEl = el('parent-sign-foot');
   const thumbEl = el<HTMLImageElement>('parent-sign-thumb');
-  const hintEl = el('parent-pad-hint');
   const sendFieldset = el('parent-send-fieldset');
   const sendButton = el<HTMLButtonElement>('btn-parent-send');
   const boxEl = el('parent-send-box');
@@ -66,30 +60,24 @@ export function setupParentPanel(host: ParentPanelHost): ParentPanel {
   const shareButton = el<HTMLButtonElement>('btn-parent-send-share');
   const canSend = signingConfigured();
 
-  if (window.matchMedia('(pointer: fine)').matches) hintEl.textContent = '여기에 마우스로 서명해 주세요';
+  if (window.matchMedia('(pointer: fine)').matches) el('parent-sign-open-hint').textContent = '누르면 서명 창이 열립니다';
 
   // -------------------------------------------------------------------------
-  // 서명 칸
+  // 서명 칸 — 서명은 따로 여는 화면에서만 받는다 (sign-screen.ts). 「서명 완료」를 눌러야 신고서에 들어간다.
 
-  let applyTimer = 0;
-  const pad = createSignaturePad(el<HTMLCanvasElement>('parent-pad'), () => {
-    hintEl.hidden = !pad.isEmpty();
-    // 획을 뗄 때마다 불린다 — 잠깐 기다렸다가 신고서에 넣는다.
-    window.clearTimeout(applyTimer);
-    if (!pad.isEmpty()) applyTimer = window.setTimeout(applySign, APPLY_DELAY_MS);
-  });
-
-  function applySign(): void {
-    const png = pad.toPng();
-    if (!png || png === host.values().guardianSign) return;
-    host.setSign(png);
-    host.changed();
-    host.status('서명을 신고서의 (인) 자리에 넣었습니다. 미리보기에서 확인해 보세요.');
+  function openPad(): void {
+    const name = host.values().guardianName.trim();
+    signScreen().open(name ? `${name} 님 서명` : '보호자 서명', (png) => {
+      if (png === host.values().guardianSign) return;
+      host.setSign(png);
+      host.changed();
+      host.status('서명을 신고서의 (인) 자리에 넣었습니다. 미리보기에서 확인해 보세요.');
+    });
   }
+  openButton.addEventListener('click', openPad);
+  el('btn-parent-sign-again').addEventListener('click', openPad);
 
   function removeSign(): void {
-    window.clearTimeout(applyTimer);
-    pad.clear();
     if (!host.values().guardianSign) return;
     host.setSign('');
     host.changed();
@@ -149,9 +137,6 @@ export function setupParentPanel(host: ParentPanelHost): ParentPanel {
   }
 
   async function send(): Promise<void> {
-    // 쓰던 서명이 아직 신고서에 들어가지 않았으면 먼저 넣는다.
-    window.clearTimeout(applyTimer);
-    if (!pad.isEmpty()) applySign();
     const values = host.values();
     if (!values.studentName.trim()) {
       host.status('학생 성명을 적어 주세요.', true);
@@ -164,7 +149,7 @@ export function setupParentPanel(host: ParentPanelHost): ParentPanel {
       return;
     }
     if (!values.guardianSign) {
-      host.status('「보호자 서명」 칸에 서명해 주세요. 서명이 들어간 신고서를 보냅니다.', true);
+      host.status('「보호자 서명」 칸의 「서명하기」를 눌러 서명해 주세요. 서명이 들어간 신고서를 보냅니다.', true);
       el('parent-sign-fieldset').scrollIntoView({ block: 'center' });
       return;
     }
@@ -207,7 +192,8 @@ export function setupParentPanel(host: ParentPanelHost): ParentPanel {
   function render(): void {
     const values = host.values();
     const png = values.guardianSign;
-    currentEl.hidden = !png;
+    openButton.hidden = Boolean(png);
+    footEl.hidden = !png;
     if (png && thumbEl.dataset.png !== png.slice(-48)) {
       thumbEl.src = `data:image/png;base64,${png}`;
       thumbEl.dataset.png = png.slice(-48);
@@ -223,8 +209,6 @@ export function setupParentPanel(host: ParentPanelHost): ParentPanel {
   return {
     sync: render,
     clearAll() {
-      window.clearTimeout(applyTimer);
-      pad.clear();
       sent = null;
       saveSent();
       render();

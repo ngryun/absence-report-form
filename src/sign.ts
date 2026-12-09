@@ -9,7 +9,7 @@ import {
   MAX_NAME, contentMark, openSignature, parseSignLink, sealSignature, signatureId, type SharedReport, type SignLink, type SignedRecord,
 } from './sign-link.ts';
 import { RETENTION_DAYS, loadSignature, saveSignature, signingConfigured, sweepNowAndThen } from './sign-server.ts';
-import { createSignaturePad, type SignaturePad } from './signature-pad.ts';
+import { signScreen } from './sign-screen.ts';
 
 const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -139,16 +139,28 @@ function setupForm(link: SignLink, id: string): void {
   const form = el<HTMLFormElement>('sign-form');
   const nameInput = el<HTMLInputElement>('signer-name');
   const submit = el<HTMLButtonElement>('btn-submit');
-  const hint = el('pad-hint');
+  const openButton = el<HTMLButtonElement>('btn-open-sign');
+  const againButton = el<HTMLButtonElement>('btn-resign');
   nameInput.maxLength = MAX_NAME;
   nameInput.value = link.report.guardianName;
-  if (window.matchMedia('(pointer: fine)').matches) hint.textContent = '여기에 마우스로 서명해 주세요';
+  if (window.matchMedia('(pointer: fine)').matches) el('sign-open-hint').textContent = '누르면 서명 창이 열립니다';
 
-  const pad: SignaturePad = createSignaturePad(el<HTMLCanvasElement>('pad'), () => {
-    hint.hidden = !pad.isEmpty();
-    showFormError('');
-  });
-  el('btn-clear').addEventListener('click', () => pad.clear());
+  // 서명은 따로 여는 화면에서만 받고, 끝내면 신고서에 들어갈 모양을 그대로 보여 준다 (sign-screen.ts).
+  let png = '';
+  const openPad = (): void => {
+    const name = nameInput.value.trim();
+    signScreen().open(name ? `${name} 님 서명` : '보호자 서명', (signed) => {
+      png = signed;
+      el<HTMLImageElement>('sign-preview').src = `data:image/png;base64,${signed}`;
+      show('btn-open-sign', false);
+      show('sign-view');
+      show('sign-note');
+      show('btn-resign');
+      showFormError('');
+    });
+  };
+  openButton.addEventListener('click', openPad);
+  againButton.addEventListener('click', openPad);
   nameInput.addEventListener('input', () => showFormError(''));
 
   form.addEventListener('submit', async (event) => {
@@ -160,12 +172,13 @@ function setupForm(link: SignLink, id: string): void {
       nameInput.focus();
       return;
     }
-    const png = pad.toPng();
     if (!png) {
-      showFormError('서명란에 서명해 주세요.');
+      showFormError('「서명하기」를 눌러 서명해 주세요.');
+      openButton.focus();
       return;
     }
     submit.disabled = true;
+    againButton.disabled = true;
     const label = submit.textContent;
     submit.textContent = '제출하는 중입니다…';
     showFormError('');
@@ -183,6 +196,7 @@ function setupForm(link: SignLink, id: string): void {
         ? '인터넷에 연결되지 않아 제출하지 못했습니다. 연결을 확인하고 다시 눌러 주세요.'
         : '제출하지 못했습니다. 휴대전화의 날짜·시각이 맞는지 확인하고 다시 눌러 주세요. 계속 안 되면 선생님께 알려 주세요.');
       submit.disabled = false;
+      againButton.disabled = false;
       submit.textContent = label;
     }
   });

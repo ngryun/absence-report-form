@@ -10,6 +10,7 @@
   <meta name="theme-color" content="#1f2937" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/src/sign.css" />
+  <link rel="stylesheet" href="/src/sign-screen.css" />
 </head>
 <body>
   <main class="sheet">
@@ -45,15 +46,18 @@
         <label class="field" for="signer-name">보호자(법정대리인) 성명</label>
         <input id="signer-name" type="text" maxlength="40" autocomplete="name" enterkeyhint="done" />
 
+        <!-- 서명은 「서명하기」로 따로 여는 화면에서만 받는다 (sign-screen.ts) — 화면을 밀다가 잘못 그어지지 않게. -->
         <div class="pad">
           <div class="pad__head">
-            <span id="pad-label">서명</span>
-            <button type="button" id="btn-clear" class="link-button">다시 쓰기</button>
+            <span>서명</span>
+            <button type="button" id="btn-resign" class="link-button" hidden>다시 서명</button>
           </div>
-          <div class="pad__area">
-            <canvas id="pad" role="img" aria-labelledby="pad-label"></canvas>
-            <span class="pad__hint" id="pad-hint" aria-hidden="true">여기에 손가락으로 서명해 주세요</span>
-          </div>
+          <button type="button" id="btn-open-sign" class="sign-open">
+            <b>서명하기</b>
+            <small id="sign-open-hint">누르면 서명 화면이 크게 열립니다</small>
+          </button>
+          <div id="sign-view" class="sign-view" hidden><img id="sign-preview" alt="쓴 서명" /></div>
+          <p class="pad__note" id="sign-note" hidden>이 모양 그대로 신고서에 들어갑니다. 고치려면 「다시 서명」을 눌러 주세요.</p>
         </div>
 
         <p class="form-error" id="form-error" role="alert" hidden></p>
