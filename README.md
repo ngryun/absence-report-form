@@ -140,7 +140,8 @@ npm run build
 | `tools/sweep-signatures.mjs` · `.github/workflows/sweep-signatures.yml` | 30일 지난 서명을 매일 지우는 작업 |
 | `src/sign-panel.ts` · `src/sign-requests.ts` | 교사 화면의 「보호자 서명 받기」 — 링크 만들기, 받은 서명 넣기, 학부모가 보낸 신고서 열기 |
 | `src/parent-panel.ts` | 학부모용 작성 화면(`?mode=parent`)의 서명 칸과 「선생님께 보내기」 — 화면 자체는 `index.html` · `src/main.ts` 를 같이 쓰고, 담임이 적는 부분만 감춤 |
-| `sign.html` · `src/sign.ts` · `src/signature-pad.ts` · `src/sign.css` | 교사가 보낸 신고서를 학부모가 확인·손서명하는 화면 (한글 엔진 없이 가볍게) |
+| `sign.html` · `src/sign.ts` · `src/sign.css` | 교사가 보낸 신고서를 학부모가 확인·손서명하는 화면 (한글 엔진 없이 가볍게) |
+| `src/signature-pad.ts` · `src/ink.ts` | 손서명 칸 — 메모 앱의 펜처럼 빠르게 그으면 가늘어지고(펜슬·S펜은 누른 만큼 굵어지고), 천천히 쓸 때의 떨림을 고르며, 브라우저가 내다본 자리까지 미리 그어 손끝과 잉크 사이를 줄임 |
 | `src/print-pdf.ts` · `src/preview.ts` · `src/fonts.ts` · `src/upstream/` | 미리보기·인쇄 (rhwp 엔진, 참고 프로젝트에서 가져옴) |
 | `tests/` | 채우기 규칙, ZIP, 날짜, 명단, 그리고 만든 파일을 엔진으로 다시 열어 쪽 수 확인 |
 
