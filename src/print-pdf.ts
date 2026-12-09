@@ -7,7 +7,7 @@ const JPEG_QUALITY = 0.92;
 
 export type PdfSaveResult = 'shared' | 'downloaded' | 'opened' | 'printed' | 'cancelled';
 
-interface PrintPage {
+export interface PrintPage {
   dataUrl: string;
   widthMm: number;
   heightMm: number;
@@ -32,7 +32,7 @@ interface PdfImagePage {
  * 브라우저에서 생성한 다음 Web Share 또는 다운로드로 넘긴다.
  *
  * 동작 방식:
- *  - iframe 안 HTML 은 페이지당 한 장의 <img> 만 가지며 @page 크기를 페이지 실제 크기에 맞춘다
+ *  - iframe 안 HTML 은 페이지당 한 장의 <img> 만 가지며 @page 크기를 페이지 실제 크기에 맞춘다 (buildPrintHtml)
  *  - 모바일은 popup blocker 와 화면 가시성 이슈가 있어 새 창 대신 iframe 으로 처리한다
  *  - 인쇄 다이얼로그가 닫히고 일정 시간 후 iframe 을 제거한다
  */
@@ -254,17 +254,33 @@ function ensurePdfExtension(fileName: string): string {
   return fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName.replace(/\.[^.]+$/, '')}.pdf`;
 }
 
-function buildPrintHtml(pages: PrintPage[]): string {
+/**
+ * 인쇄할 때 쪽마다 아래쪽에서 잘라 내는 폭(mm).
+ * 쪽 그림을 종이와 똑같은 높이로 두면 브라우저가 높이를 픽셀로 어림하다가 한 픽셀쯤 넘쳐 빈 쪽을 하나 더 만든다
+ * (Safari 에서 쪽마다 빈 쪽이 끼었다). 0.1mm 만 줄여도 되지만 넉넉히 1mm — 종이 맨 아래 여백이라 보이는 것은 없다.
+ */
+const PRINT_TRIM_MM = 1;
+
+/** A4 와 1mm 안쪽으로 같으면 A4 로 본다 — 양식의 종이 크기는 단위를 바꾸다 보면 296.99mm 처럼 조금 어긋나 있다. */
+function snapToA4(mm: number): number {
+  for (const side of [210, 297]) if (Math.abs(mm - side) < 1) return side;
+  return Math.round(mm * 100) / 100;
+}
+
+/**
+ * 인쇄 전용 HTML — 쪽마다 그림 한 장.
+ *
+ * 쪽 그림을 mm 크기로 두고 가운데로 모으던 예전 방식은 Chrome 에서는 한 쪽이었지만 Safari 에서는
+ * 그림이 3%쯤 크게 찍혀 양옆이 잘리고 아래쪽이 다음 쪽으로 넘어가, 신고서 한 장이 두 쪽(둘째 쪽은 빈 종이)이 됐다.
+ * 그래서 쪽 그림을 종이 폭에 맞추고(100%), 높이는 종이보다 조금 작은 칸으로 잘라 한 장이 반드시 한 쪽에 들어가게 한다.
+ */
+export function buildPrintHtml(pages: readonly PrintPage[]): string {
   // 모든 페이지가 같은 크기라고 가정하고 첫 페이지 크기로 @page 를 지정한다.
-  const { widthMm, heightMm } = pages[0];
-  const widthStr = widthMm.toFixed(2);
-  const heightStr = heightMm.toFixed(2);
+  const widthMm = snapToA4(pages[0].widthMm);
+  const heightMm = snapToA4(pages[0].heightMm);
 
   const body = pages
-    .map((p, idx) => {
-      const breakAfter = idx < pages.length - 1 ? 'page-break-after: always;' : '';
-      return `<img src="${p.dataUrl}" style="${breakAfter}" alt="페이지 ${idx + 1}" />`;
-    })
+    .map((p, idx) => `<div class="sheet"><img src="${p.dataUrl}" alt="페이지 ${idx + 1}" /></div>`)
     .join('\n');
 
   return `<!doctype html>
@@ -274,7 +290,7 @@ function buildPrintHtml(pages: PrintPage[]): string {
 <title>결석신고서 인쇄</title>
 <style>
   @page {
-    size: ${widthStr}mm ${heightStr}mm;
+    size: ${widthMm}mm ${heightMm}mm;
     margin: 0;
   }
   html, body {
@@ -282,24 +298,21 @@ function buildPrintHtml(pages: PrintPage[]): string {
     padding: 0;
     background: #ffffff;
   }
-  body {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+  .sheet {
+    width: 100%;
+    aspect-ratio: ${widthMm} / ${heightMm - PRINT_TRIM_MM};
+    overflow: hidden;
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
-  img {
+  .sheet + .sheet {
+    page-break-before: always;
+    break-before: page;
+  }
+  .sheet img {
     display: block;
-    width: ${widthStr}mm;
-    height: ${heightStr}mm;
-    /* 화면에서 살짝 보일 때를 위해 그림자 */
-    box-shadow: 0 0 1px rgba(0,0,0,0.05);
-  }
-  @media print {
-    img {
-      box-shadow: none;
-      page-break-inside: avoid;
-      break-inside: avoid;
-    }
+    width: 100%;
+    height: auto;
   }
 </style>
 </head>
