@@ -24,7 +24,7 @@
       <div class="header-text">
         <h1>결석신고서 작성<span data-parent-only> · 학부모용</span></h1>
         <p class="subtitle" data-teacher-only>입력하면 오른쪽 양식에 바로 채워집니다. 양식의 칸을 눌러 바로 고칠 수도 있습니다. 명단에서 학생을 누르고, 날짜와 사유만 고르면 됩니다. 입력한 내용은 이 브라우저에만 저장됩니다.</p>
-        <p class="subtitle" data-parent-only>학생 정보와 결석 내용을 적으면 오른쪽 양식에 바로 채워집니다. 서명한 뒤 인쇄해서 내거나, 링크를 만들어 선생님께 보내세요. 적은 내용은 이 기기에만 저장됩니다.</p>
+        <p class="subtitle" data-parent-only>학생 정보와 결석 내용을 적으면 오른쪽 양식에 바로 채워집니다. 서명한 뒤 인쇄해서 내거나, 파일로 만들어 선생님께 보내세요. 적은 내용은 이 기기에만 저장됩니다.</p>
       </div>
     </header>
 
@@ -131,21 +131,14 @@
                 </div>
               </fieldset>
 
-              <fieldset id="parent-send-fieldset" class="sign psend" data-parent-only hidden>
+              <fieldset id="parent-send-fieldset" class="sign psend" data-parent-only>
                 <legend>선생님께 보내기</legend>
-                <p class="field-hint">서명까지 마친 신고서를 링크로 만들어 담임 선생님께 보냅니다(문자·메신저). 선생님이 링크를 열면 내용과 서명이 들어간 신고서가 열립니다. 신고서 내용은 링크 안에만 담기고, 서버에는 암호화한 서명만 30일 동안 보관합니다.</p>
-                <button type="button" id="btn-parent-send" class="sign__create">선생님께 보낼 링크 만들기</button>
-                <div id="parent-send-box" class="psend__box" hidden>
-                  <label class="psend__label" for="parent-send-link">선생님께 보낼 링크</label>
-                  <input id="parent-send-link" class="psend__link" type="text" readonly />
-                  <div class="psend__actions">
-                    <button type="button" id="btn-parent-send-copy" class="psend__copy">안내 문구와 함께 복사</button>
-                    <button type="button" id="btn-parent-send-copy-link">링크만 복사</button>
-                    <button type="button" id="btn-parent-send-share" hidden>공유…</button>
-                  </div>
-                  <p class="field-hint">보낸 뒤에 내용이나 서명을 고치면 링크를 새로 만들어 다시 보내야 합니다.</p>
-                  <p id="parent-send-local" class="field-hint sign__local-note" hidden>지금은 이 컴퓨터에서만 열리는 주소로 쓰고 있어, 이 링크는 선생님 기기에서 열리지 않습니다. 보낼 링크는 인터넷에 올린 사이트에서 만들어 주세요.</p>
+                <p class="field-hint">서명까지 마친 신고서를 파일로 만들어 담임 선생님께 문자·메신저로 보내세요. 휴대전화에서는 공유 창이 열려 카카오톡 등으로 바로 보낼 수 있습니다.</p>
+                <div class="psend__actions">
+                  <button type="button" id="btn-parent-send-hwpx" class="psend__copy">HWPX 파일로 보내기</button>
+                  <button type="button" id="btn-parent-send-pdf">PDF 파일로 보내기</button>
                 </div>
+                <p class="field-hint"><b>HWPX</b>는 선생님이 한글에서 열어 「담임교사 확인서」 칸을 채울 수 있고, <b>PDF</b>는 어느 기기에서나 그대로 열립니다.</p>
               </fieldset>
 
               <fieldset id="sign-fieldset" class="sign" hidden>
@@ -254,7 +247,7 @@
 
               <fieldset class="sign psend" data-teacher-only>
                 <legend>학부모용 작성 화면</legend>
-                <p class="field-hint">학부모님이 직접 학생 정보와 결석 내용을 적는 화면입니다(담임이 적는 칸은 나오지 않습니다). 학부모님은 서명한 뒤 인쇄해서 내거나, 링크를 만들어 선생님께 보냅니다. 받은 링크를 열면 그 신고서가 이 화면에 열립니다.</p>
+                <p class="field-hint">학부모님이 직접 학생 정보와 결석 내용을 적는 화면입니다(담임이 적는 칸은 나오지 않습니다). 학부모님은 서명한 뒤 인쇄해서 내거나, HWPX·PDF 파일로 만들어 선생님께 보냅니다.</p>
                 <input id="parent-url" class="psend__link" type="text" readonly aria-label="학부모용 작성 화면 주소" />
                 <div class="psend__actions">
                   <button type="button" id="btn-parent-url-copy" class="psend__copy">안내 문구와 함께 복사</button>
@@ -265,7 +258,7 @@
               <fieldset>
                 <legend>저장된 내용</legend>
                 <p class="field-hint" data-teacher-only>명단과 입력값은 이 브라우저(이 컴퓨터)에만 저장되고 어디로도 보내지 않습니다. 보호자 서명을 받을 때도 신고서 내용은 링크 안에만 담기며, 서명 요청 목록과 받은 서명은 이 브라우저에 30일 동안만 둡니다. 함께 쓰는 컴퓨터라면 다 쓴 뒤 지워 주세요.</p>
-                <p class="field-hint" data-parent-only>적은 내용과 서명은 이 브라우저(이 기기)에만 저장되고 어디로도 보내지 않습니다. 「선생님께 보낼 링크」를 만들 때만, 서명을 암호화해 서버에 30일 동안 보관합니다(신고서 내용은 링크 안에만 담깁니다). 함께 쓰는 기기라면 쓴 뒤에 지워 주세요.</p>
+                <p class="field-hint" data-parent-only>적은 내용과 서명은 이 브라우저(이 기기)에만 저장되고, 서버로는 아무것도 보내지 않습니다. 함께 쓰는 기기라면 쓴 뒤에 지워 주세요.</p>
                 <button type="button" id="btn-clear-all" class="button-danger"><span data-teacher-only>명단·입력값·받은 서명</span><span data-parent-only>적은 내용·서명</span> 모두 지우기</button>
               </fieldset>
             </div>

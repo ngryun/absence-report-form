@@ -1,26 +1,29 @@
 /**
  * 학부모용 화면(?mode=parent)의 「보호자 서명」과 「선생님께 보내기」.
  *
- * 학부모가 직접 신고서를 적는 화면에서, 서명 칸에 쓴 서명을 신고서의 (인) 자리에 넣고, 선생님께 보낼 링크를 만든다.
- * 신고서 내용은 링크의 # 뒤에만 담고, 서버에는 암호화한 서명만 30일 둔다 — 교사가 서명을 요청해 받을 때와
- * 같은 보관소, 같은 규칙이다 (sign-link.ts). 링크를 만들기 전에는 아무것도 서버로 가지 않는다.
+ * 서명은 서명 전용 화면(sign-screen.ts)에서 받아 신고서의 (인) 자리에 넣는다.
+ * 선생님께는 신고서를 파일(HWPX·PDF)로 만들어 문자·메신저로 보낸다 — 서명도 파일 안에 들어가므로
+ * 이 화면은 서버로 아무것도 보내지 않는다.
+ *
+ * (예전에는 내용과 서명을 담은 링크를 만들어 보냈고, 그때는 암호화한 서명을 서버에 30일 두었다.
+ *  이미 보낸 링크는 교사 화면에서 아직 열린다 — main.ts 의 openIncomingReport.)
  */
 import type { AbsenceValues } from './absence-fill.ts';
-import { encodeReport, parseSignLink, pickShared, prepareReport, type ShareOptions } from './sign-link.ts';
-import { requestTitle } from './sign-requests.ts';
-import { RETENTION_DAYS, saveSignature, signingConfigured } from './sign-server.ts';
-import { copyText, isLocalOnly } from './sign-panel.ts';
+import type { PdfSaveResult } from './print-pdf.ts';
 import { signScreen } from './sign-screen.ts';
+
+export type ReportFileKind = 'hwpx' | 'pdf';
 
 export interface ParentPanelHost {
   /** 지금 폼의 값 */
   values(): AbsenceValues;
-  /** 지금 양식에서 보호자가 적는 칸 (학교마다 다르다) */
-  shareOptions(): ShareOptions;
-  /** 지금 고른 학교 — 선생님이 링크를 열 때 같은 양식으로 열리게 링크에 적는다 */
-  schoolId(): string;
   /** 폼의 서명 그림을 바꾼다 ('' 이면 뺀다). 다시 그리지는 않는다. */
   setSign(png: string): void;
+  /**
+   * 신고서를 파일로 만든다 — 휴대전화는 공유 창, 컴퓨터는 내려받기.
+   * 만들 수 없으면(한글 엔진을 아직 받는 중 …) 그 까닭을 알리고 null.
+   */
+  saveFile(kind: ReportFileKind): Promise<{ result: PdfSaveResult; fileName: string } | null>;
   /** 값이 바뀌었으니 저장하고 미리보기를 다시 그린다 */
   changed(): void;
   /** 폼의 그 칸으로 간다 (빠뜨린 칸을 알릴 때) */
@@ -29,36 +32,37 @@ export interface ParentPanelHost {
 }
 
 export interface ParentPanel {
-  /** 폼이 바뀔 때마다 부른다 — 넣은 서명과 만든 링크를 지금 내용에 맞춰 다시 보여 준다. */
+  /** 폼이 바뀔 때마다 부른다 — 넣은 서명을 지금 내용에 맞춰 다시 보여 준다. */
   sync(): void;
-  /** 이 브라우저에 둔 링크를 지우고 서명 칸을 비운다 */
+  /** 「모두 지우기」 뒤에 부른다 */
   clearAll(): void;
 }
 
-const SENT_KEY = 'absence-report-form:parent:sent:v1';
-/** 만들어 둔 링크 — 내용·서명이 그대로면 다시 만들지 않고 이것을 보여 준다 (서명을 또 올리지 않는다). */
-interface SentLink { link: string; key: string }
+/** 예전에 만든 링크를 두던 자리 — 링크로 보내지 않게 되었으니 남은 것을 지운다 (링크 안에 신고서 내용이 있다). */
+const OLD_SENT_KEY = 'absence-report-form:parent:sent:v1';
 
 const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
-/** 이 화면이 있는 자리의 주소 (? 와 # 없이) — 선생님이 여는 교사용 화면도 같은 자리에 있다. */
-function appUrl(): string {
-  const url = new URL('.', window.location.href);
-  url.search = '';
-  url.hash = '';
-  return url.href;
+/** 파일을 넘긴 뒤 학부모께 드리는 안내 */
+function sentMessage(result: PdfSaveResult, fileName: string): string {
+  switch (result) {
+    case 'shared': return `${fileName} 을(를) 공유했습니다. 담임 선생님께 잘 보내졌는지 확인해 주세요.`;
+    case 'opened': return `${fileName} 을(를) 새 탭에서 열었습니다. 저장한 뒤 문자·메신저에 첨부해 담임 선생님께 보내 주세요.`;
+    case 'cancelled': return '보내기를 취소했습니다.';
+    default: return `${fileName} 을(를) 저장했습니다(「다운로드」 폴더). 문자·메신저에서 이 파일을 첨부해 담임 선생님께 보내 주세요.`;
+  }
 }
 
 export function setupParentPanel(host: ParentPanelHost): ParentPanel {
   const openButton = el<HTMLButtonElement>('btn-parent-sign-open');
   const footEl = el('parent-sign-foot');
   const thumbEl = el<HTMLImageElement>('parent-sign-thumb');
-  const sendFieldset = el('parent-send-fieldset');
-  const sendButton = el<HTMLButtonElement>('btn-parent-send');
-  const boxEl = el('parent-send-box');
-  const linkInput = el<HTMLInputElement>('parent-send-link');
-  const shareButton = el<HTMLButtonElement>('btn-parent-send-share');
-  const canSend = signingConfigured();
+  const sendButtons: Record<ReportFileKind, HTMLButtonElement> = {
+    hwpx: el<HTMLButtonElement>('btn-parent-send-hwpx'),
+    pdf: el<HTMLButtonElement>('btn-parent-send-pdf'),
+  };
+
+  try { localStorage.removeItem(OLD_SENT_KEY); } catch { /* 저장소를 못 써도 상관없다 */ }
 
   if (window.matchMedia('(pointer: fine)').matches) el('parent-sign-open-hint').textContent = '누르면 서명 창이 열립니다';
 
@@ -86,57 +90,9 @@ export function setupParentPanel(host: ParentPanelHost): ParentPanel {
   el('btn-parent-pad-clear').addEventListener('click', removeSign);
 
   // -------------------------------------------------------------------------
-  // 선생님께 보내기
+  // 선생님께 보내기 — 파일로
 
-  let sent: SentLink | null = null;
-  try {
-    const raw = JSON.parse(localStorage.getItem(SENT_KEY) ?? 'null') as Partial<SentLink> | null;
-    if (raw && typeof raw.link === 'string' && typeof raw.key === 'string' && parseSignLink(new URL(raw.link).hash)) sent = { link: raw.link, key: raw.key };
-  } catch {
-    sent = null;
-  }
-  const saveSent = (): void => {
-    try {
-      if (sent) localStorage.setItem(SENT_KEY, JSON.stringify(sent));
-      else localStorage.removeItem(SENT_KEY);
-    } catch { /* 저장소를 못 써도 이번 방문은 그대로 쓴다 */ }
-  };
-
-  const reportOf = (values: AbsenceValues) => pickShared(values, host.shareOptions());
-  /** 이 내용·이 서명·이 학교로 만든 링크인지 가리는 글자 */
-  const keyOf = (values: AbsenceValues): string =>
-    [host.schoolId(), encodeReport(reportOf(values)), values.guardianSign.length, values.guardianSign.slice(-48)].join('.');
-
-  const messageOf = (values: AbsenceValues): string => {
-    const report = reportOf(values);
-    const school = report.schoolName ? `[${report.schoolName}] ` : '';
-    const room = [report.grade && `${report.grade}학년`, report.classNo && `${report.classNo}반`].filter(Boolean).join(' ');
-    return `${school}${room ? `${room} ` : ''}${requestTitle(report)} 결석신고서를 보냅니다.\n`
-      + `아래 링크를 열면 내용과 보호자 서명이 들어간 신고서가 열립니다. (서명 보관 ${RETENTION_DAYS}일)`;
-  };
-
-  async function copy(withMessage: boolean): Promise<void> {
-    if (!sent) return;
-    const copied = await copyText(withMessage ? `${messageOf(host.values())}\n${sent.link}` : sent.link);
-    if (!copied) {
-      linkInput.focus();
-      linkInput.select();
-    }
-    host.status(copied
-      ? (withMessage ? '안내 문구와 링크를 복사했습니다. 문자·메신저에 붙여 선생님께 보내 주세요.' : '링크를 복사했습니다.')
-      : '복사하지 못했습니다. 링크를 직접 선택해 복사해 주세요.', !copied);
-  }
-
-  async function share(): Promise<void> {
-    if (!sent) return;
-    try {
-      await navigator.share({ title: '결석신고서', text: messageOf(host.values()), url: sent.link });
-    } catch (err) {
-      if ((err as DOMException)?.name !== 'AbortError') host.status('공유하지 못했습니다. 링크를 복사해 보내 주세요.', true);
-    }
-  }
-
-  async function send(): Promise<void> {
+  async function send(kind: ReportFileKind): Promise<void> {
     const values = host.values();
     if (!values.studentName.trim()) {
       host.status('학생 성명을 적어 주세요.', true);
@@ -149,69 +105,37 @@ export function setupParentPanel(host: ParentPanelHost): ParentPanel {
       return;
     }
     if (!values.guardianSign) {
-      host.status('「보호자 서명」 칸의 「서명하기」를 눌러 서명해 주세요. 서명이 들어간 신고서를 보냅니다.', true);
+      host.status('「보호자 서명」의 「서명하기」를 눌러 서명해 주세요. 종이에 직접 서명하실 거면 「PDF / 인쇄」로 인쇄해 내 주세요.', true);
       el('parent-sign-fieldset').scrollIntoView({ block: 'center' });
       return;
     }
-    const key = keyOf(values);
-    if (sent?.key !== key) {
-      sendButton.disabled = true;
-      const label = sendButton.textContent;
-      sendButton.textContent = '링크를 만드는 중입니다…';
-      try {
-        const prepared = await prepareReport(appUrl(), host.schoolId(), reportOf(values), { name: values.guardianName, png: values.guardianSign });
-        if (!parseSignLink(new URL(prepared.link).hash)) throw new Error('신고서 내용을 링크에 담지 못했습니다');
-        await saveSignature(prepared.id, prepared.sealed);
-        sent = { link: prepared.link, key };
-        saveSent();
-      } catch (err) {
-        console.error('[absence-form] 보낼 링크 만들기 실패:', err);
-        const offline = !navigator.onLine || err instanceof TypeError;
-        host.status(offline
-          ? '인터넷에 연결되지 않아 링크를 만들지 못했습니다. 연결을 확인하고 다시 눌러 주세요.'
-          : `링크를 만들지 못했습니다: ${err instanceof Error ? err.message : String(err)}`, true);
-        return;
-      } finally {
-        sendButton.disabled = false;
-        sendButton.textContent = label;
-      }
+    const button = sendButtons[kind];
+    const label = button.textContent;
+    for (const each of Object.values(sendButtons)) each.disabled = true;
+    button.textContent = '파일을 만드는 중…';
+    try {
+      const saved = await host.saveFile(kind);
+      if (saved) host.status(sentMessage(saved.result, saved.fileName), saved.result === 'cancelled');
+    } catch (err) {
+      console.error('[absence-form] 보낼 파일 만들기 실패:', err);
+      host.status(`파일을 만들지 못했습니다: ${err instanceof Error ? err.message : String(err)}`, true);
+    } finally {
+      for (const each of Object.values(sendButtons)) each.disabled = false;
+      button.textContent = label;
     }
-    render();
-    boxEl.scrollIntoView({ block: 'nearest' });
-    await copy(true);
   }
-
-  sendButton.addEventListener('click', () => void send());
-  el('btn-parent-send-copy').addEventListener('click', () => void copy(true));
-  el('btn-parent-send-copy-link').addEventListener('click', () => void copy(false));
-  shareButton.addEventListener('click', () => void share());
-  shareButton.hidden = typeof navigator.share !== 'function';
-  el('parent-send-local').hidden = !isLocalOnly();
-  linkInput.addEventListener('focus', () => linkInput.select());
+  sendButtons.hwpx.addEventListener('click', () => void send('hwpx'));
+  sendButtons.pdf.addEventListener('click', () => void send('pdf'));
 
   function render(): void {
-    const values = host.values();
-    const png = values.guardianSign;
+    const png = host.values().guardianSign;
     openButton.hidden = Boolean(png);
     footEl.hidden = !png;
     if (png && thumbEl.dataset.png !== png.slice(-48)) {
       thumbEl.src = `data:image/png;base64,${png}`;
       thumbEl.dataset.png = png.slice(-48);
     }
-    sendFieldset.hidden = !canSend;
-    // 만든 링크는 그때의 내용·서명 그대로일 때만 보여 준다 — 고친 뒤에는 새로 만들어야 한다.
-    const current = Boolean(sent) && sent!.key === keyOf(values);
-    boxEl.hidden = !current;
-    sendButton.hidden = current;
-    if (current) linkInput.value = sent!.link;
   }
 
-  return {
-    sync: render,
-    clearAll() {
-      sent = null;
-      saveSent();
-      render();
-    },
-  };
+  return { sync: render, clearAll: render };
 }

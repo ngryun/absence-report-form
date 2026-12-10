@@ -10,7 +10,7 @@ import { createWasmBridge, fetchTemplateBytes } from './template-loader';
 import { mountPreview, redrawPreview } from './preview';
 import { preloadFonts, registerFontFaces, webFontsFor } from './fonts';
 import { templateFontFaces } from './template-fonts.ts';
-import { printPdf, renderFirstPagePng, type PdfSaveResult } from './print-pdf';
+import { printPdf, renderFirstPagePng, saveFile, savePdfFile, type PdfSaveResult } from './print-pdf';
 import { buildHwpx, openTemplate, type AbsenceTemplate } from './absence-document.ts';
 import { DEFAULT_MARK, emptyValues, fieldLabel, type AbsenceValues, type FillSpot } from './absence-fill.ts';
 import { countSchoolDays, describeDayCount, shiftDate, shortDate, todayValue } from './date-utils.ts';
@@ -28,7 +28,7 @@ import { DEFAULT_SCHOOL, SCHOOLS, findSchool, templatePath } from './schools.ts'
 /**
  * 학부모용 화면 — 주소에 ?mode=parent.
  * 학부모가 자기 아이의 신고서를 직접 적는다: 담임이 적는 칸·학생 명단·모아 두기는 감추고(값도 비운다),
- * 서명 칸에 직접 서명해서 인쇄하거나 선생님께 링크로 보낸다 (parent-panel.ts).
+ * 서명 칸에 직접 서명해서 인쇄하거나, 파일(HWPX·PDF)로 만들어 선생님께 보낸다 (parent-panel.ts).
  * 교사용 화면과 같은 브라우저에서 써도 섞이지 않게 저장도 따로 한다.
  */
 const PARENT_MODE = new URLSearchParams(window.location.search).get('mode') === 'parent';
@@ -1012,13 +1012,12 @@ function setupPreviewEditing(): void {
 let signPanel: SignPanel | null = null;
 let parentPanel: ParentPanel | null = null;
 
-/** 학부모용 화면: 직접 서명하고, 선생님께 보낼 링크를 만든다. */
+/** 학부모용 화면: 직접 서명하고, 신고서를 파일로 만들어 선생님께 보낸다. */
 function setupParentSigning(): void {
   parentPanel = setupParentPanel({
     values: readForm,
-    shareOptions: () => ({ absenceType: guardianPicksType() }),
-    schoolId: () => schoolId,
     setSign(png) { input('guardianSign').value = png; },
+    saveFile: (kind) => (kind === 'hwpx' ? saveHwpxFile() : savePdfReportFile()),
     changed: onFormChanged,
     focus(name) {
       const el = input(name);
@@ -1084,19 +1083,6 @@ function fileBaseName(records: AbsenceValues[]): string {
   return safeFileName(['결석신고서', klass, `${records.length}명`].filter(Boolean).join('_'));
 }
 
-function downloadBytes(bytes: Uint8Array, fileName: string): void {
-  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-  const url = URL.createObjectURL(new Blob([buffer], { type: 'application/hwp+zip' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  // 일부 브라우저는 '다운로드할까요?' 확인 뒤에야 파일을 읽으므로 넉넉히 둔다.
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
 /** 내려받기·인쇄할 신고서를 엔진에 올려 놓고 일을 한 뒤, 미리보기를 원래대로 돌려놓는다. */
 async function withOutputDocument<T>(records: AbsenceValues[], work: () => Promise<T>): Promise<T> {
   window.clearTimeout(renderTimer);
@@ -1117,26 +1103,49 @@ function engineOrExplain(): boolean {
   return false;
 }
 
-async function downloadHwpx(): Promise<void> {
-  if (!template || !engineOrExplain()) return;
+/** 만든 파일 — 어떻게 넘겼는지(공유·내려받기…)와 이름 */
+interface SavedFile { result: PdfSaveResult; fileName: string; records: AbsenceValues[] }
+
+/** 신고서를 HWPX 파일로 — 휴대전화는 공유 창(카카오톡 등으로 바로 보내기), 컴퓨터는 내려받기. */
+async function saveHwpxFile(): Promise<SavedFile | null> {
+  if (!template || !engineOrExplain()) return null;
   const records = outputRecords();
   const fileName = `${fileBaseName(records)}.hwpx`;
-  await withOutputDocument(records, async () => {
+  const result = await withOutputDocument(records, async () => {
     // 파일 탐색기 미리보기 그림을 채운 내용으로 바꾼다 — 못 만들면 빈 양식 그림이 남지 않게 뺀다.
     const previewPng = await renderFirstPagePng(wasm!).catch(() => null);
     const { bytes } = buildHwpx(template!, records, { mode: 'file', previewPng });
-    downloadBytes(bytes, fileName);
+    return saveFile(new Blob([bytes as BlobPart], { type: 'application/hwp+zip' }), fileName);
   });
   rememberRecents(records);
-  setStatus(records.length > 1 ? `${fileName} — 신고서 ${records.length}장을 한 파일로 내려받았습니다.` : `${fileName} 을(를) 내려받았습니다.`);
+  return { result, fileName, records };
 }
 
-function describePdfResult(result: PdfSaveResult, fileName: string): string {
+/** 신고서를 PDF 파일로 — 인쇄 창을 거치지 않고 파일을 바로 만든다 (학부모가 선생님께 보낼 때). */
+async function savePdfReportFile(): Promise<SavedFile | null> {
+  if (!template || !engineOrExplain()) return null;
+  const records = outputRecords();
+  const fileName = `${fileBaseName(records)}.pdf`;
+  const result = await withOutputDocument(records, () => savePdfFile(wasm!, fileName));
+  rememberRecents(records);
+  return { result, fileName, records };
+}
+
+async function downloadHwpx(): Promise<void> {
+  const saved = await saveHwpxFile();
+  if (!saved) return;
+  const { result, fileName, records } = saved;
+  setStatus(result === 'downloaded' && records.length > 1
+    ? `${fileName} — 신고서 ${records.length}장을 한 파일로 내려받았습니다.`
+    : describeSaveResult(result, fileName));
+}
+
+function describeSaveResult(result: PdfSaveResult, fileName: string): string {
   switch (result) {
     case 'shared': return `${fileName} 을(를) 공유했습니다.`;
     case 'downloaded': return `${fileName} 을(를) 내려받았습니다.`;
-    case 'opened': return 'PDF 를 새 탭에서 열었습니다.';
-    case 'cancelled': return 'PDF 저장을 취소했습니다.';
+    case 'opened': return `${fileName} 을(를) 새 탭에서 열었습니다.`;
+    case 'cancelled': return '파일 저장을 취소했습니다.';
     default: return '인쇄 창을 열었습니다. 「PDF로 저장」을 고르면 PDF 파일이 됩니다.';
   }
 }
@@ -1147,7 +1156,7 @@ async function printReport(): Promise<void> {
   const fileName = `${fileBaseName(records)}.pdf`;
   const result = await withOutputDocument(records, () => printPdf(wasm!, fileName));
   rememberRecents(records);
-  setStatus(describePdfResult(result, fileName));
+  setStatus(describeSaveResult(result, fileName));
 }
 
 function setupActions(): void {
@@ -1193,7 +1202,7 @@ function setupActions(): void {
 
   document.getElementById('btn-clear-all')?.addEventListener('click', () => {
     if (!window.confirm(PARENT_MODE
-      ? '이 브라우저에 저장된 신고서 내용, 서명, 최근 사유, 만들어 둔 링크를 모두 지울까요?'
+      ? '이 브라우저에 저장된 신고서 내용, 서명, 최근 사유를 모두 지울까요?'
       : '이 브라우저에 저장된 학생 명단, 입력값, 모아 둔 신고서, 최근 사유, 서명 요청과 받은 서명을 모두 지울까요?')) return;
     try {
       for (const key of [DRAFT_KEY, ROSTER_KEY, RECENT_KEY]) localStorage.removeItem(key);
@@ -1235,7 +1244,7 @@ function setupParentUrl(): void {
     const url = parentPageUrl();
     const school = findSchool(schoolId)?.name ?? '';
     const message = `${school ? `[${school}] ` : ''}결석신고서를 직접 작성하실 수 있는 화면입니다.\n`
-      + '학생 정보와 결석 내용을 적고 서명하신 뒤, 인쇄해서 내시거나 「선생님께 보낼 링크」를 만들어 보내 주세요.';
+      + '학생 정보와 결석 내용을 적고 서명하신 뒤, 인쇄해서 내시거나 파일(HWPX·PDF)로 저장해 보내 주세요.';
     const copied = await copyText(withMessage ? `${message}\n${url}` : url);
     if (!copied) {
       field.focus();
@@ -1436,7 +1445,7 @@ async function initialize(): Promise<void> {
 }
 
 const READY_MESSAGE = PARENT_MODE
-  ? '준비되었습니다. 학생 정보와 결석 내용을 적고 서명한 뒤, 인쇄하거나 선생님께 링크로 보내세요.'
+  ? '준비되었습니다. 학생 정보와 결석 내용을 적고 서명한 뒤, 인쇄하거나 파일로 만들어 선생님께 보내세요.'
   : '준비되었습니다. 입력 폼에 적거나, 양식의 칸을 눌러 바로 고칠 수 있습니다.';
 /** 입력 폼은 열렸는데 엔진이 아직 오지 않았을 때 */
 const WAITING_MESSAGE = '바로 적으셔도 됩니다. 미리보기는 준비되는 대로 뜹니다.';
@@ -1454,7 +1463,7 @@ function showEngineProgress(fraction: number): void {
 
 /**
  * 엔진을 받아 미리보기를 띄운다. 입력 폼은 이것을 기다리지 않는다 —
- * 적기·서명·링크 만들기는 엔진 없이도 되고, 미리보기·인쇄·내려받기만 엔진이 온 뒤에 된다.
+ * 적기·서명은 엔진 없이도 되고, 미리보기·인쇄·파일 만들기만 엔진이 온 뒤에 된다.
  */
 async function loadEngine(): Promise<void> {
   const box = document.getElementById('engine-loading');
@@ -1484,6 +1493,7 @@ async function loadEngine(): Promise<void> {
 
 /**
  * 학부모가 보낸 링크(…/?school=…#1.<비밀 값>.<신고서 내용>)로 들어왔으면 그 신고서를 연다 (교사용 화면에서만).
+ * 학부모용 화면은 이제 링크를 만들지 않고 파일로 보낸다 — 이것은 그 전에 보낸 링크(서명 보관 30일)를 열기 위해 남겨 둔다.
  * 주소의 # 뒤는 곧바로 지운다 — 새로 고칠 때 또 열리지 않고, 학생 정보가 주소 표시줄과 방문 기록에 남지 않게.
  */
 async function openIncomingReport(): Promise<void> {

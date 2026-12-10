@@ -57,7 +57,7 @@ export async function printPdf(wasm: WasmBridge, fileName = '결석신고서.pdf
   }
 
   if (pdfBlob) {
-    return savePdfBlob(pdfBlob, ensurePdfExtension(fileName));
+    return saveFile(pdfBlob, ensurePdfExtension(fileName));
   }
 
   const html = buildPrintHtml(pages);
@@ -73,6 +73,12 @@ export async function printPdf(wasm: WasmBridge, fileName = '결석신고서.pdf
     document.title = previousTitle;
   }
   return 'printed';
+}
+
+/** 인쇄 창을 거치지 않고 PDF 파일을 바로 만든다 — 휴대전화는 공유 창, 컴퓨터는 내려받기 (saveFile). */
+export async function savePdfFile(wasm: WasmBridge, fileName = '결석신고서.pdf'): Promise<PdfSaveResult> {
+  if (wasm.pageCount === 0) throw new Error('저장할 페이지가 없습니다.');
+  return saveFile(await createPdfBlob(wasm), ensurePdfExtension(fileName));
 }
 
 function pxToMm(px: number): number {
@@ -198,14 +204,19 @@ function shouldUseFilePdfSave(): boolean {
   return isIOS || isAndroid;
 }
 
-async function savePdfBlob(blob: Blob, fileName: string): Promise<PdfSaveResult> {
+/**
+ * 파일을 넘긴다 — 휴대전화는 공유 창(카카오톡·문자로 바로 보내기, 파일에 저장), 컴퓨터는 내려받기.
+ * 공유 창이 그 파일을 받지 않으면(안드로이드 Chrome 은 HWPX 를 공유하지 못한다) 내려받는다.
+ */
+export async function saveFile(blob: Blob, fileName: string): Promise<PdfSaveResult> {
+  if (!shouldUseFilePdfSave()) return downloadBlob(blob, fileName);
   const shareNavigator = navigator as Navigator & {
     canShare?: (data: { files?: File[]; title?: string }) => boolean;
     share?: (data: { files?: File[]; title?: string }) => Promise<void>;
   };
   const file = typeof File === 'undefined'
     ? null
-    : new File([blob], fileName, { type: 'application/pdf' });
+    : new File([blob], fileName, { type: blob.type || 'application/octet-stream' });
 
   if (file && shareNavigator.share && shareNavigator.canShare?.({ files: [file] })) {
     try {
@@ -213,14 +224,14 @@ async function savePdfBlob(blob: Blob, fileName: string): Promise<PdfSaveResult>
       return 'shared';
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return 'cancelled';
-      console.warn('[print-pdf] PDF 공유 실패, 다운로드로 대체:', err);
+      console.warn('[print-pdf] 파일 공유 실패, 다운로드로 대체:', err);
     }
   }
 
-  return downloadPdfBlob(blob, fileName);
+  return downloadBlob(blob, fileName);
 }
 
-function downloadPdfBlob(blob: Blob, fileName: string): PdfSaveResult {
+function downloadBlob(blob: Blob, fileName: string): PdfSaveResult {
   const url = URL.createObjectURL(blob);
   const revokeLater = (): void => {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);

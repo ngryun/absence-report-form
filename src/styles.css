@@ -529,9 +529,6 @@ html[data-mode="parent"] .form-tabs { grid-template-columns: repeat(2, minmax(0,
 .psign__current-text::before { content: "✓ "; }
 
 /* 학부모용: 선생님께 보낼 링크 (교사용 설정 탭의 「학부모용 작성 화면」 주소도 같은 모양) */
-.psend__box { margin-top: 2px; }
-.psend__box[hidden] { display: none; }
-.psend__label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: #1e40af; }
 .psend input.psend__link { width: 100%; font-size: 12px; color: #4b5563; background: #f9fafb; text-overflow: ellipsis; }
 .psend__actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .sign .psend__copy { background: #2563eb; border-color: #1d4ed8; color: #fff; font-weight: 600; }
