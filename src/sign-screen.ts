@@ -31,6 +31,24 @@ function button(className: string, text: string): HTMLButtonElement {
   return node;
 }
 
+/**
+ * 단추를 누르면 할 일을 건다. 손가락으로는 뗄 때(touchend) 바로 한다 — 브라우저가 만들어 주는 click 은
+ * 누른 손가락이 조금 미끄러지거나 다른 손가락이 화면에 닿아 있으면 오지 않아, 눌러도 안 닫히는 것처럼 보인다.
+ * 그때 뒤따르는 click 은 막는다 (안 그러면 닫힌 화면 아래의 단추가 눌린다). 마우스·자판은 click 으로 받는다.
+ */
+function onPress(target: HTMLButtonElement, run: () => void): void {
+  target.addEventListener('click', run);
+  target.addEventListener('touchend', (event) => {
+    if (event.cancelable) event.preventDefault();
+    const touch = event.changedTouches[0];
+    if (!touch || target.disabled) return;
+    const box = target.getBoundingClientRect();
+    const slack = 10;
+    if (touch.clientX < box.left - slack || touch.clientX > box.right + slack || touch.clientY < box.top - slack || touch.clientY > box.bottom + slack) return;
+    run();
+  }, { passive: false });
+}
+
 let shared: SignScreen | null = null;
 
 /** 서명 화면은 한 쪽에 하나만 둔다 — 처음 부를 때 만든다. */
@@ -105,7 +123,8 @@ function createSignScreen(): SignScreen {
     overlay.hidden = true;
     document.documentElement.classList.remove('sign-screen-open');
     onDone = null;
-    opener?.focus({ preventScroll: true });
+    // 글 칸으로는 돌아가지 않는다 — 자판이 다시 올라온다.
+    if (opener instanceof HTMLButtonElement && !opener.hidden) opener.focus({ preventScroll: true });
     opener = null;
   };
 
@@ -132,15 +151,17 @@ function createSignScreen(): SignScreen {
     timer = window.setInterval(fit, REFIT_MS);
   };
 
-  cancelBtn.addEventListener('click', close);
-  undoBtn.addEventListener('click', () => pad.undo());
-  clearBtn.addEventListener('click', () => pad.clear());
-  okBtn.addEventListener('click', () => {
+  onPress(cancelBtn, close);
+  onPress(undoBtn, () => pad.undo());
+  onPress(clearBtn, () => pad.clear());
+  onPress(okBtn, () => {
+    if (overlay.hidden) return;
     const png = pad.toPng();
     if (!png) return;
     const done = onDone;
     close();
-    done?.(png);
+    // 화면이 닫힌 것이 먼저 보이게 한 장면 쉬었다가 넘긴다 — 받는 쪽이 미리보기를 다시 그리느라 바쁘면 닫힘이 늦어 보인다.
+    if (done) window.requestAnimationFrame(() => window.setTimeout(() => done(png), 0));
   });
 
   // 서명 화면에서는 화면 밀기·당겨서 새로 고침·확대·길게 눌러 고르기를 모두 막는다.

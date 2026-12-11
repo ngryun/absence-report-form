@@ -31,6 +31,8 @@ const MIN_CROP = 0.45;
 const PALM_QUIET = 600;
 /** 브라우저가 내다본 자리는 이만큼만 미리 긋는다 — 멀리 내다본 것일수록 빗나가기 쉽다 */
 const PREDICT_REACH = 28;
+/** 닿은 채 이만큼도 움직이지 않은 손가락은 쓰는 손이 아니라고 본다 (휴대전화를 쥔 손의 엄지 등) */
+const REST_LENGTH = 8;
 /** 한 번에 칠하는 원의 수 — 경로 하나가 너무 커지지 않게 나눈다 */
 const FILL_BATCH = 500;
 
@@ -164,8 +166,11 @@ export function createSignaturePad(canvas: HTMLCanvasElement, onChange: () => vo
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const tool = toolOf(event);
     if (current) {
-      // 손바닥이 먼저 닿은 채 펜을 대면, 손바닥이 그은 것은 버리고 펜을 받는다. 그 밖에는 한 번에 한 획만.
-      if (!(tool === 'pen' && current.ink.tool === 'touch')) return;
+      // 손바닥이 먼저 닿은 채 펜을 대면, 손바닥이 그은 것은 버리고 펜을 받는다.
+      // 가만히 닿아만 있는 손가락(휴대전화를 쥔 엄지 등)이 판을 차지하고 있을 때도, 새로 닿은 손가락에 넘긴다 —
+      // 안 그러면 그 손가락을 뗄 때까지 아무것도 써지지 않는다. 그 밖에는 한 번에 한 획만.
+      const resting = current.ink.tool === 'touch' && strokeLength(current.ink.points) < REST_LENGTH;
+      if (!(current.ink.tool === 'touch' && (tool === 'pen' || resting))) return;
       const palm = current;
       strokes = strokes.filter((stroke) => stroke !== palm);
       current = null;
