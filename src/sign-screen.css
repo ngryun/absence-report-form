@@ -56,7 +56,9 @@ html.sign-screen-open, html.sign-screen-open body { overflow: hidden; overscroll
   user-select: none;
   -webkit-touch-callout: none;
 }
-.sign-screen[hidden] { display: none; }
+/* 닫힌 화면은 무엇에도 지지 않고 숨는다 — 아래의 가운데 창(.is-box 의 display: grid)이 같은 무게로 뒤에 와서,
+   !important 가 없으면 「서명 완료」·「취소」를 눌러도 창이 화면에 남는다. */
+.sign-screen[hidden] { display: none !important; }
 .sign-screen:focus { outline: none; }
 .sign-screen *, .sign-screen { box-sizing: border-box; }
 
