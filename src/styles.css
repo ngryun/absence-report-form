@@ -60,6 +60,24 @@ html, body {
 .panel-toggle[aria-expanded="false"] { background: #2563eb; border-color: #1d4ed8; }
 .panel-toggle:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
 
+/* 소개 화면(about.html)으로 가는 링크 — 새 창으로 열어, 적던 신고서는 그대로 둔다. */
+.header-link {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid #4b5563;
+  border-radius: 6px;
+  color: #f9fafb;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.header-link:hover { background: #374151; }
+.header-link:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+
 /* ───────────── 본문 2단 ───────────── */
 .app-body {
   flex: 1;
@@ -758,6 +776,7 @@ html[data-mode="parent"] .form-tabs { grid-template-columns: repeat(2, minmax(0,
   .app-header .subtitle { display: none; }
   .panel-toggle { width: 40px; height: 40px; padding: 0; }
   .panel-toggle__label { display: none; }
+  .header-link { height: 40px; }
   .app-footer { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
   .app-footer span { overflow: hidden; text-overflow: ellipsis; }
   .mobile-toolbar {

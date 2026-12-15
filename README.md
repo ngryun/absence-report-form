@@ -4,6 +4,8 @@
 
 **바로 쓰기 → https://ngryun.github.io/absence-report-form/**
 
+**쓰는 법 · 작동 원리 한눈에 보기 → https://ngryun.github.io/absence-report-form/about.html** (눌러 보는 시연이 있는 소개 화면)
+
 [출장신청서 자동작성(business-trip-form)](https://github.com/ngryun/business-trip-form)과 같은 구조(Vite + TypeScript + rhwp 엔진)로 만들었습니다.
 
 학생 명단과 입력값은 **이 브라우저에만** 저장되고 어디로도 보내지 않습니다. 글꼴·양식·엔진도 모두 같은 사이트에서 받습니다.
@@ -140,6 +142,7 @@ npm run build
 | `src/parent-panel.ts` | 학부모용 작성 화면(`?mode=parent`)의 서명 칸과 「선생님께 보내기」(HWPX·PDF 파일로) — 화면 자체는 `index.html` · `src/main.ts` 를 같이 쓰고, 담임이 적는 부분만 감춤 |
 | `src/sign-screen.ts` · `src/sign-screen.css` | 「서명하기」를 누르면 열리는 서명 전용 화면 (휴대전화는 전체 화면, 태블릿·컴퓨터는 가운데 창) — 서명 링크 화면과 학부모용 작성 화면이 같이 씀 |
 | `sign.html` · `src/sign.ts` · `src/sign.css` | 교사가 보낸 신고서를 학부모가 확인·손서명하는 화면 (한글 엔진 없이 가볍게) |
+| `about.html` · `src/about.ts` · `src/about.css` | 쓰는 법과 작동 원리를 보여 주는 소개 화면 — 명단 읽기·수업일 세기·서명판은 앱의 코드를 그대로 쓰고, 한글 엔진은 싣지 않음. 교사용 화면 머리말의 「쓰는 법 · 소개」로 엶 |
 | `src/signature-pad.ts` · `src/ink.ts` | 손서명 칸 — 메모 앱의 펜처럼 빠르게 그으면 가늘어지고(펜슬·S펜은 누른 만큼 굵어지고), 천천히 쓸 때의 떨림을 고르며, 브라우저가 내다본 자리까지 미리 그어 손끝과 잉크 사이를 줄임 |
 | `src/print-pdf.ts` · `src/preview.ts` · `src/fonts.ts` · `src/upstream/` | 미리보기·인쇄 (rhwp 엔진, 참고 프로젝트에서 가져옴) |
 | `src/template-loader.ts` · `src/template-fonts.ts` | 엔진을 받으며 진행률 알리기 · 양식이 실제로 쓰는 글꼴만 고르기 (첫 화면에 받는 양 줄이기) |
