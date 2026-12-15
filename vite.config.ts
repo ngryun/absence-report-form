@@ -77,9 +77,14 @@ export default defineConfig({
   // 엔진 파일의 크기 — 받는 동안 「몇 % 받았는지」 보여 주는 데 쓴다 (template-loader.ts).
   define: { __RHWP_WASM_BYTES__: String(statSync(rhwpWasm).size) },
   build: {
-    // 화면이 둘이다 — 교사용(index.html)과, 학부모가 휴대전화로 여는 확인·서명 화면(sign.html, 한글 엔진 없이 가볍게).
+    // 화면이 셋이다 — 교사용(index.html), 학부모가 휴대전화로 여는 확인·서명 화면(sign.html, 한글 엔진 없이 가볍게),
+    // 쓰는 법과 작동 원리를 보여 주는 소개 화면(about.html, 역시 엔진 없이).
     rollupOptions: {
-      input: { main: resolve(__dirname, 'index.html'), sign: resolve(__dirname, 'sign.html') },
+      input: {
+        main: resolve(__dirname, 'index.html'),
+        sign: resolve(__dirname, 'sign.html'),
+        about: resolve(__dirname, 'about.html'),
+      },
     },
   },
   resolve: {

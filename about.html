@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>결석신고서 작성 — 쓰는 법과 작동 원리</title>
+  <meta name="description" content="학생 이름·날짜·사유만 누르면 학교 양식 그대로 채운 결석신고서(HWPX·PDF)가 나옵니다. 보호자 서명은 휴대전화로. 설치·가입 없이 브라우저에서, 적은 내용은 브라우저 밖으로 나가지 않습니다." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="결석신고서, 누르면 채워집니다" />
+  <meta property="og:description" content="이름·날짜·사유만 누르면 학교 양식 그대로 채운 한글(HWPX) 파일과 PDF 가 나옵니다. 보호자 서명도 휴대전화로 받습니다." />
+  <meta name="theme-color" content="#f6f5f0" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <script>
+    // 글꼴은 앱이 쓰는 것과 같은 파일(fonts/)을 받는다 — 주소가 이 문서 기준이라 개발 서버와 배포본에서 똑같이 풀린다.
+    (function () {
+      var faces = [
+        ['Pretendard', 400, 'Pretendard-Regular'],
+        ['Pretendard', 700, 'Pretendard-Bold'],
+        ['Noto Serif KR', 700, 'NotoSerifKR-Bold'],
+        ['D2Coding', 400, 'D2Coding-Regular'],
+      ];
+      var style = document.createElement('style');
+      style.textContent = faces.map(function (f) {
+        return '@font-face{font-family:"' + f[0] + '";font-weight:' + f[1] + ';font-display:swap;src:url("fonts/' + f[2] + '.woff2") format("woff2")}';
+      }).join('');
+      document.head.appendChild(style);
+    })();
+  </script>
+  <link rel="stylesheet" href="/src/about.css" />
+</head>
+<body>
+  <!-- 도장의 거친 테두리 -->
+  <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <filter id="rough" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" result="noise" />
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.6" />
+    </filter>
+  </svg>
+
+  <header class="nav" id="nav">
+    <div class="wrap nav__in">
+      <a class="nav__brand" href="#top" aria-label="결석신고서 작성 — 맨 위로">
+        <svg viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
+          <rect width="64" height="64" rx="14" fill="#2563eb" />
+          <path d="M20 12h17l9 9v29a3 3 0 0 1-3 3H20a3 3 0 0 1-3-3V15a3 3 0 0 1 3-3z" fill="#fff" />
+          <path d="M37 12v7a2 2 0 0 0 2 2h7z" fill="#bfdbfe" />
+          <path d="M23 29h18M23 36h18M23 43h11" stroke="#2563eb" stroke-width="3" stroke-linecap="round" />
+        </svg>
+        <span>결석신고서 작성</span>
+      </a>
+      <nav class="nav__links" aria-label="이 페이지의 차례">
+        <a href="#use">쓰는 법</a>
+        <a href="#smart">알아서 해 주는 것</a>
+        <a href="#sign">보호자 서명</a>
+        <a href="#privacy">개인정보</a>
+        <a href="#how">작동 원리</a>
+        <a href="#schools">학교 양식</a>
+      </nav>
+      <a class="btn btn--primary btn--sm nav__cta" href="./">바로 쓰기 <span aria-hidden="true">→</span></a>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ═════════════ 머리 ═════════════ -->
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero__top">
+          <div class="hero__title">
+            <p class="eyebrow">한글(HWPX) 결석신고서 · 웹에서 바로</p>
+            <h1>결석신고서,<br />누르면 <em>채워집니다.</em></h1>
+          </div>
+          <table class="approve" aria-label="설치 없음, 가입 없음, 비용 없음">
+            <tbody>
+              <tr>
+                <th rowspan="2" class="approve__side">결<br />재</th>
+                <th>설치</th>
+                <th>가입</th>
+                <th>비용</th>
+              </tr>
+              <tr>
+                <td><span class="stamp" style="--i:0">없음</span></td>
+                <td><span class="stamp" style="--i:1">없음</span></td>
+                <td><span class="stamp" style="--i:2">없음</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- 아래 두 칸이 체험판이다 (about.ts) — 왼쪽 표의 칩을 누르면 오른쪽 양식이 채워진다 -->
+        <div class="hero__main" id="demo">
+          <div class="hero__left">
+            <p class="hero__sub">명단에서 학생을 누르고, 날짜와 사유만 고르세요. <b>학교 양식 그대로</b> 채운 한글(HWPX) 파일과 PDF 가 바로 나옵니다. 보호자 서명도 휴대전화로 받아 <span class="in">(인)</span> 자리에 넣어 드립니다.</p>
+
+            <div class="hero__cta">
+              <a class="btn btn--primary" href="./">지금 바로 쓰기 <span aria-hidden="true">→</span></a>
+              <a class="btn btn--line" href="#use">쓰는 법 보기</a>
+            </div>
+            <p class="hero__micro">브라우저만 있으면 됩니다 · 적은 내용은 이 브라우저에만 저장됩니다</p>
+
+            <div class="panel" role="group" aria-label="체험해 보기 — 실제 화면을 줄여 놓은 예시">
+              <p class="panel__cap"><b>눌러 보세요</b><span>실제 화면을 줄여 놓은 것입니다</span></p>
+              <div class="panel__row">
+                <p class="panel__th">학생</p>
+                <div class="panel__td"><div class="chips" id="demo-roster"></div></div>
+              </div>
+              <div class="panel__row">
+                <p class="panel__th">결석 기간</p>
+                <div class="panel__td">
+                  <div class="chips" id="demo-dates">
+                    <button type="button" class="chip" data-date="today">오늘</button>
+                    <button type="button" class="chip" data-date="yesterday">어제</button>
+                    <button type="button" class="chip" data-date="tomorrow">내일</button>
+                    <button type="button" class="chip" data-date="plus">종료 +1일</button>
+                  </div>
+                  <p class="panel__hint" id="demo-days-hint" role="status"></p>
+                </div>
+              </div>
+              <div class="panel__row">
+                <p class="panel__th">결석내용</p>
+                <div class="panel__td"><div class="chips" id="demo-reasons"></div></div>
+              </div>
+              <div class="panel__row">
+                <p class="panel__th">보호자 서명</p>
+                <div class="panel__td">
+                  <button type="button" class="panel__sign" id="demo-sign" data-state="none">서명 요청 링크 만들기</button>
+                  <p class="panel__hint" id="demo-sign-hint" role="status"></p>
+                </div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="demo__btn demo__btn--hwpx" id="demo-download">HWPX 다운로드</button>
+                <button type="button" class="demo__btn" id="demo-print">PDF / 인쇄</button>
+                <button type="button" class="demo__btn demo__btn--ghost" id="demo-reset">새로 작성</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="demo__preview" id="demo-preview">
+            <div class="doc" id="demo-doc">
+              <div class="doc__in">
+                <p class="doc__title">결석 신고서</p>
+                <table class="doc__approve" aria-hidden="true">
+                  <tbody>
+                    <tr><th rowspan="2">결<br />재</th><th>교무</th><th>교감</th><th>교장</th></tr>
+                    <tr><td></td><td>전결</td><td></td></tr>
+                  </tbody>
+                </table>
+                <div class="doc__who">
+                  <p>제 <i data-f="grade"></i>학년 <i data-f="classNo"></i>반 <i data-f="number"></i>번</p>
+                  <p>성 명 <i data-f="name" class="w-name"></i></p>
+                </div>
+                <p class="doc__lead" data-pick="one">다음과 같은 사유로 결석(<button type="button" class="spot spot--word" data-word="before" aria-pressed="false">하고자</button>, <button type="button" class="spot spot--word" data-word="after" aria-pressed="false">하였으므로</button>) 이에 결석계를 제출합니다.</p>
+                <table class="doc__table">
+                  <tbody>
+                    <tr>
+                      <th><b class="n">1</b>기　간</th>
+                      <td class="doc__period"><i data-f="from" class="w-date"></i>부터<br /><i data-f="to" class="w-date"></i>까지 (<i data-f="days" class="w-days"></i>일간)</td>
+                    </tr>
+                    <tr>
+                      <th><b class="n">2</b>결석내용</th>
+                      <td><i data-f="reason" class="w-reason" data-ph="(병명 또는 사유)"></i></td>
+                    </tr>
+                    <tr>
+                      <th><b class="n">3</b>증명서류</th>
+                      <td>㈎ 의사진단서 또는 의견서[소견서 등] (<button type="button" class="spot spot--mark" data-mark="ev1" aria-pressed="false" aria-label="진단서·의견서 표시"></button>)<br />㈏ 병원처방전 또는 약봉투 (<button type="button" class="spot spot--mark" data-mark="ev2" aria-pressed="false" aria-label="처방전·약봉투 표시"></button>)<br />㈐ 기타 (　　　　　　　　)</td>
+                    </tr>
+                    <tr>
+                      <th><b class="n">4</b>증명서류<br />처리방법</th>
+                      <td data-pick="one">회수요청(<button type="button" class="spot spot--mark" data-mark="return" aria-pressed="false" aria-label="회수요청 표시"></button>), 파쇄요청(<button type="button" class="spot spot--mark" data-mark="shred" aria-pressed="false" aria-label="파쇄요청 표시"></button>)</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p class="doc__date"><i data-f="submit" class="w-date"></i></p>
+                <p class="doc__guardian">보호자(법정대리인) <i data-f="guardian" class="w-guardian"></i><span class="doc__seal">(인)<span class="doc__sig" id="demo-sig"></span></span></p>
+                <p class="doc__to">○○초등학교장 귀하</p>
+                <div class="doc__rule"></div>
+                <p class="doc__title doc__title--sub">담임교사 확인서</p>
+                <p class="doc__confirm">위 신고 내용이 사실과 틀림없음을 확인합니다.</p>
+                <div class="doc__box">
+                  <p><b class="n n--fill">1</b>결석종류 : 질병(　), 미인정(　), 기타(　), 출석인정(　)</p>
+                  <p><b class="n n--fill">2</b>증명서류 : 진단서, 의견서, 처방전, 기타(　　　), 없음</p>
+                  <p><b class="n n--fill">3</b>확인방법 : •전화 연락 (　) •가정 방문 (　) •기타 (　)</p>
+                </div>
+              </div>
+            </div>
+            <div class="demo__file" id="demo-file" hidden>
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#fff" stroke="#15803d" stroke-width="1.6" /><path d="M14 2v5h5" fill="none" stroke="#15803d" stroke-width="1.6" /><path d="M8 13h8M8 17h5" stroke="#15803d" stroke-width="1.6" stroke-linecap="round" /></svg>
+              <span><b id="demo-file-name"></b><small id="demo-file-note"></small></span>
+            </div>
+            <span class="demo__pill" aria-hidden="true">✏️ 점선 칸은 눌러서 고칩니다</span>
+          </div>
+
+          <div class="demo__cursor" id="demo-cursor" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26"><path d="M5 3l14 8.2-6.3 1.6L9.6 19z" fill="#111827" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" /></svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ 전에는 / 이제는 ═════════════ -->
+    <section class="shift">
+      <div class="wrap">
+        <table class="shift__table" data-reveal>
+          <tbody>
+            <tr class="shift__old">
+              <th scope="row">전에는</th>
+              <td>
+                <ol>
+                  <li>한글에서 양식 열기</li>
+                  <li>빈칸에 맞춰 스페이스 누르기</li>
+                  <li>달력 보며 결석 일수 세기</li>
+                  <li>인쇄해 보내고 서명 받아 걷기</li>
+                </ol>
+              </td>
+            </tr>
+            <tr class="shift__new">
+              <th scope="row">이제는</th>
+              <td>
+                <p><span class="tag">이름</span><span class="tag">날짜</span><span class="tag">사유</span> <b>세 번 누르면 한 장이 나옵니다.</b></p>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═════════════ 1 쓰는 법 ═════════════ -->
+    <section class="sec" id="use">
+      <div class="wrap">
+        <header class="sec__head" data-reveal>
+          <p class="sec__tag"><b>1</b>쓰는 법</p>
+          <h2>명단만 한 번 넣어 두면,<br />그다음은 누르기만 합니다.</h2>
+        </header>
+
+        <ol class="steps">
+          <li class="step" data-reveal>
+            <div class="step__visual step__visual--roster">
+              <label class="roster">
+                <span class="roster__label">학생 명단 <small>고쳐 적어 보세요</small></span>
+                <textarea id="roster-input" rows="4" spellcheck="false" aria-label="학생 명단 — 한 줄에 번호 이름 순서로">1 김가은
+2 김나래 김보호
+3 박다온</textarea>
+              </label>
+              <div class="roster__out">
+                <p class="roster__status" id="roster-status" role="status"></p>
+                <div class="chips" id="roster-chips"></div>
+              </div>
+            </div>
+            <div class="step__text">
+              <p class="step__no"><b>1</b><span>처음 한 번</span></p>
+              <h3>명단 붙여 넣기</h3>
+              <p>「명단 · 설정」 탭에 한 줄에 한 명씩 <code>번호 이름</code>. 엑셀이나 나이스 명렬표에서 복사해 붙여도 됩니다. 이름 뒤에 보호자 성명을 적으면 보호자 칸도 함께 채웁니다. 학년·반·담임 성명·학교 이름은 한 번 적으면 기억합니다.</p>
+            </div>
+          </li>
+
+          <li class="step" data-reveal style="--d:.08s">
+            <div class="step__visual" aria-hidden="true">
+              <div class="mini">
+                <p class="mini__t">학생</p>
+                <div class="chips"><span class="chip">1 김가은</span><span class="chip is-on">2 김나래</span><span class="chip">3 박다온</span></div>
+                <p class="mini__t">결석 기간</p>
+                <div class="stepper"><span class="stepper__b">−</span><span class="stepper__v" id="mini-date">2026. 12. 14.</span><span class="stepper__b">+</span></div>
+                <div class="chips"><span class="chip">오늘</span><span class="chip is-on">어제</span><span class="chip">내일</span><span class="chip">하루만</span></div>
+                <p class="mini__t">결석내용</p>
+                <div class="chips"><span class="chip is-on">감기</span><span class="chip">독감</span><span class="chip">장염</span><span class="chip">병원 진료</span></div>
+              </div>
+            </div>
+            <div class="step__text">
+              <p class="step__no"><b>2</b><span>세 번 누르기</span></p>
+              <h3>학생 · 날짜 · 사유 고르기</h3>
+              <p>「신고 내용」 탭에서 학생 이름을 누르고, 오늘·어제 같은 날짜 칩과 자주 쓰는 사유 칩을 고릅니다. 날짜 칸 양옆의 <b>−/+</b> 로 하루씩 옮길 수 있고, 최근에 쓴 사유도 칩으로 남습니다.</p>
+            </div>
+          </li>
+
+          <li class="step" data-reveal>
+            <div class="step__visual" aria-hidden="true">
+              <div class="mini">
+                <p class="mini__t">결석종류</p>
+                <div class="chips"><span class="chip is-on">질병</span><span class="chip">미인정</span><span class="chip">기타</span><span class="chip">출석인정</span></div>
+                <p class="mini__t">증명서류</p>
+                <div class="chips"><span class="chip">진단서</span><span class="chip">의견서</span><span class="chip is-on">처방전</span><span class="chip">없음</span></div>
+                <p class="mini__t">확인방법</p>
+                <div class="chips"><span class="chip is-on">전화 연락</span><span class="chip">가정 방문</span><span class="chip">기타</span></div>
+                <div class="chips chips--soft"><span class="chip is-on">어머니</span><span class="chip">아버지</span><span class="chip">할머니</span></div>
+              </div>
+            </div>
+            <div class="step__text">
+              <p class="step__no"><b>3</b><span>필요할 때만</span></p>
+              <h3>담임 확인 누르기</h3>
+              <p>「담임 확인」 탭에서 결석종류·증명서류·확인방법을 누릅니다. 학교 양식에 없는 칸은 입력 폼에서 알아서 감추므로, 보이는 것만 누르면 됩니다.</p>
+            </div>
+          </li>
+
+          <li class="step" data-reveal style="--d:.08s">
+            <div class="step__visual step__visual--out" aria-hidden="true">
+              <div class="sheets">
+                <span class="sheet sheet--3"><i></i><i></i><i></i><b>박다온</b></span>
+                <span class="sheet sheet--2"><i></i><i></i><i></i><b>김나래</b></span>
+                <span class="sheet sheet--1"><i></i><i></i><i></i><b>김가은</b></span>
+              </div>
+              <div class="out">
+                <span class="demo__btn demo__btn--hwpx">HWPX 다운로드</span>
+                <span class="demo__btn">PDF / 인쇄</span>
+                <span class="demo__btn demo__btn--add">＋ 담고 다음 학생</span>
+              </div>
+            </div>
+            <div class="step__text">
+              <p class="step__no"><b>4</b><span>끝</span></p>
+              <h3>내려받기 · 인쇄</h3>
+              <p><b>HWPX 다운로드</b> 또는 <b>PDF / 인쇄</b>. 여러 명이면 「＋ 담고 다음 학생」으로 모아 두세요 — 한 파일에 한 장씩 나옵니다. 기간·사유는 그대로 두니, 같은 날 결석한 학생은 이름만 바꿔 누르면 됩니다.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ═════════════ 2 알아서 해 주는 것 ═════════════ -->
+    <section class="sec sec--band" id="smart">
+      <div class="wrap">
+        <header class="sec__head" data-reveal>
+          <p class="sec__tag"><b>2</b>알아서 해 주는 것</p>
+          <h2>세고, 맞추고, 줄이는 일은<br />프로그램이 합니다.</h2>
+        </header>
+
+        <div class="bento">
+          <article class="tile tile--cal" data-reveal>
+            <div class="tile__text">
+              <h3>수업일만 셉니다</h3>
+              <p>시작일과 종료일을 고르면 주말·공휴일을 뺀 수업일을 세고, 무엇을 뺐는지 옆에 보여 줍니다. 재량휴업일이 끼었다면 일수 칸을 직접 고치면 됩니다.</p>
+              <div class="cal__result" role="status">
+                <p class="cal__range" id="cal-range"></p>
+                <p class="cal__days"><b id="cal-days">0</b>일간</p>
+                <p class="cal__why" id="cal-why"></p>
+              </div>
+            </div>
+            <div class="cal" id="cal">
+              <p class="cal__hint">날짜를 두 번 눌러 기간을 바꿔 보세요</p>
+              <div class="cal__grid" id="cal-grid" role="group" aria-label="결석 기간 고르기"></div>
+            </div>
+          </article>
+
+          <article class="tile tile--mark" data-reveal style="--d:.08s">
+            <h3>골라서 표시합니다</h3>
+            <p>괄호 칸에는 ○, 낱말 중에 고르는 곳은 <b class="ul">굵은 밑줄</b>. 눌러 보세요.</p>
+            <div class="paperbit" id="marks">
+              <p data-pick="one">결석(<button type="button" class="spot spot--word" data-word="before" aria-pressed="false">하고자</button>, <button type="button" class="spot spot--word is-on" data-word="after" aria-pressed="true">하였으므로</button>)</p>
+              <p data-pick="one">질병(<button type="button" class="spot spot--mark is-on" aria-pressed="true" aria-label="질병 표시"></button>), 미인정(<button type="button" class="spot spot--mark" aria-pressed="false" aria-label="미인정 표시"></button>), 기타(<button type="button" class="spot spot--mark" aria-pressed="false" aria-label="기타 표시"></button>)</p>
+              <p><button type="button" class="spot spot--word" aria-pressed="false">진단서</button>, <button type="button" class="spot spot--word" aria-pressed="false">의견서</button>, <button type="button" class="spot spot--word is-on" aria-pressed="true">처방전</button>, <button type="button" class="spot spot--word" aria-pressed="false">없음</button></p>
+            </div>
+            <div class="markpick" role="radiogroup" aria-label="괄호 안 표시 기호">
+              <span>괄호 표시</span>
+              <button type="button" class="chip is-on" role="radio" aria-checked="true" data-markchar="○">○</button>
+              <button type="button" class="chip" role="radio" aria-checked="false" data-markchar="√">√</button>
+              <button type="button" class="chip" role="radio" aria-checked="false" data-markchar="V">V</button>
+            </div>
+          </article>
+
+          <article class="tile tile--slot" data-reveal>
+            <h3>빈칸 폭을 지킵니다</h3>
+            <p>양식의 빈칸 폭 그대로 값을 넣습니다. 그래서 <code>(인)</code>·<code>월</code>·<code>일</code> 같은 글자가 한 칸도 밀리지 않습니다.</p>
+            <div class="slots slots--light" id="slots-mini" aria-hidden="true"></div>
+          </article>
+
+          <article class="tile tile--fit" data-reveal style="--d:.08s">
+            <h3>긴 글은 줄여서 한 쪽에</h3>
+            <p>양식이 한 쪽에 꽉 차 있어 표가 한 줄만 늘어나도 다음 쪽으로 밀립니다. 그래서 글이 길면 글자 크기를 줄여 칸에 맞춥니다.</p>
+            <div class="fit">
+              <div class="fit__row">
+                <span class="fit__th"><b class="n">2</b>결석내용</span>
+                <span class="fit__td" id="fit-cell"><span id="fit-text"></span></span>
+              </div>
+              <p class="fit__badge" id="fit-badge" role="status"></p>
+              <input class="fit__input" id="fit-input" type="text" maxlength="120" aria-label="결석내용을 적어 보세요" placeholder="길게 적어 보세요" />
+              <div class="chips" id="fit-presets">
+                <button type="button" class="chip" data-fit="0">짧게</button>
+                <button type="button" class="chip" data-fit="1">길게</button>
+                <button type="button" class="chip" data-fit="2">아주 길게</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="tile tile--edit" data-reveal>
+            <h3>양식을 바로 눌러도 됩니다</h3>
+            <p>미리보기의 점선 칸을 누르면 그 자리에서 고칩니다. 값은 왼쪽 폼과 늘 같고, 점선은 화면에만 있어 파일·인쇄에는 나오지 않습니다.</p>
+            <div class="inplace" aria-hidden="true">
+              <p class="paperbit paperbit--one">성 명 <span class="spot spot--live">김나래</span></p>
+              <div class="pop">
+                <span class="pop__input">김나래<i></i></span>
+                <div class="chips"><span class="chip">김가은</span><span class="chip is-on">김나래</span><span class="chip">박다온</span></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="tile tile--school" data-reveal style="--d:.08s">
+            <h3>없는 칸은 감춥니다</h3>
+            <p>학교마다 양식이 다릅니다. 학교를 고르면 그 학교의 양식으로 바뀌고, 그 양식에 없는 칸은 입력 폼에서 사라집니다. 고른 학교는 브라우저가 기억합니다.</p>
+            <div class="pickschool" aria-hidden="true">
+              <span class="pickschool__label">학교 양식</span>
+              <span class="pickschool__select">고성중학교 <i>▾</i></span>
+              <span class="pickschool__saved">✓ 이 브라우저에 저장됨</span>
+              <ul>
+                <li>결석종류 <em>보호자가 고름</em></li>
+                <li class="is-gone">처리방법</li>
+                <li class="is-gone">가정 방문</li>
+                <li>담임의견 <em>이 양식에만</em></li>
+              </ul>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ 3 보호자 서명 ═════════════ -->
+    <section class="sec" id="sign">
+      <div class="wrap">
+        <header class="sec__head" data-reveal>
+          <p class="sec__tag"><b>3</b>보호자 서명</p>
+          <h2>보호자 서명,<br />휴대전화로 받습니다.</h2>
+          <p class="sec__lead">종이를 보내고 다시 걷지 않아도 됩니다. 링크를 보내면 학부모님이 휴대전화에서 내용을 확인하고 손으로 서명합니다.</p>
+        </header>
+
+        <div class="signflow">
+          <ol class="signsteps">
+            <li data-reveal>
+              <b>1</b>
+              <div>
+                <h3>링크 만들기</h3>
+                <p>신고서를 채우고 「서명 요청 링크 만들기」. 안내 문구와 링크가 복사되니 메신저·문자에 붙여 보냅니다.</p>
+              </div>
+            </li>
+            <li data-reveal style="--d:.06s">
+              <b>2</b>
+              <div>
+                <h3>확인하고 손서명</h3>
+                <p>학부모님은 링크를 열어 학생·기간·사유를 확인하고, 「서명하기」로 열리는 서명 화면에서 손가락으로 서명합니다. 메모 앱의 펜처럼 빠르게 그으면 가늘어지는 잉크입니다.</p>
+              </div>
+            </li>
+            <li data-reveal style="--d:.12s">
+              <b>3</b>
+              <div>
+                <h3><span class="in">(인)</span> 자리에 쏙</h3>
+                <p>교사 화면이 서명을 받아 신고서의 (인) 자리에 넣습니다. 화면을 보고 있으면 1분마다 저절로 확인하고, 요청은 <em>서명 대기 / 서명 완료</em> 카드로 쌓입니다.</p>
+              </div>
+            </li>
+            <li class="signsteps__facts" data-reveal style="--d:.18s">
+              <span>한 링크에 서명은 한 번</span>
+              <span>내용을 고치면 서명이 빠집니다</span>
+              <span>30일 뒤 자동 삭제</span>
+            </li>
+          </ol>
+
+          <div class="signstage" id="signstage" data-reveal>
+            <div class="phone">
+              <div class="phone__screen">
+                <div class="ph-head"><small>○○초등학교</small><b>결석신고서 확인 · 서명</b></div>
+                <dl class="ph-report">
+                  <div><dt>학생</dt><dd>3학년 2반 2번 김나래</dd></div>
+                  <div><dt>결석 기간</dt><dd id="ph-period">12.14.(월) 하루</dd></div>
+                  <div><dt>결석내용</dt><dd>감기</dd></div>
+                </dl>
+                <div class="ph-pad" id="ph-pad" data-state="demo">
+                  <p class="ph-pad__label">서명 <button type="button" class="ph-link" id="ph-clear" hidden>지우기</button></p>
+                  <div class="ph-view" id="ph-view"></div>
+                  <canvas class="ph-canvas" id="ph-canvas" aria-label="여기에 서명해 보세요"></canvas>
+                  <p class="ph-pad__guide" id="ph-guide" hidden>이 칸에 손가락이나 마우스로 써 보세요</p>
+                </div>
+                <button type="button" class="ph-submit" id="ph-submit" tabindex="-1">위 내용을 확인했으며, 서명을 제출합니다</button>
+              </div>
+            </div>
+
+            <div class="wire" aria-hidden="true"><span class="wire__dot"></span><span class="wire__label">🔒 암호화된 서명</span></div>
+
+            <div class="signdoc">
+              <div class="signcard" id="signcard" data-state="wait">
+                <span class="signcard__state" id="signcard-state">서명 대기</span>
+                <span class="signcard__who">2번 김나래 · 감기</span>
+              </div>
+              <div class="tear">
+                <div class="doc doc--crop">
+                  <div class="doc__in">
+                    <p class="doc__date"><i data-f="submit2" class="w-date"></i></p>
+                    <p class="doc__guardian">보호자(법정대리인) <i class="w-guardian">김보호</i><span class="doc__seal">(인)<span class="doc__sig" id="sign-sig"></span></span></p>
+                    <p class="doc__to">○○초등학교장 귀하</p>
+                  </div>
+                </div>
+              </div>
+              <button type="button" class="btn btn--line btn--sm" id="sign-try">✍️ 직접 서명해 보기</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ 4 학부모용 화면 ═════════════ -->
+    <section class="sec sec--band" id="parent">
+      <div class="wrap parent">
+        <div class="chat" data-reveal aria-hidden="true">
+          <p class="chat__day">알림장 · 메신저</p>
+          <div class="bubble bubble--t">
+            <span class="bubble__who">담임 선생님</span>
+            <p>결석신고서는 아래 주소에서 적어 보내 주세요 🙂</p>
+            <span class="bubble__link"><b>결석신고서 작성 · 학부모용</b><small>…/?mode=parent&amp;school=ganseong-es</small></span>
+          </div>
+          <div class="bubble bubble--p">
+            <span class="bubble__file">
+              <svg viewBox="0 0 24 24" width="26" height="26"><path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#fff" stroke="#2563eb" stroke-width="1.6" /><path d="M14 2v5h5" fill="none" stroke="#2563eb" stroke-width="1.6" /></svg>
+              <span><b id="chat-file">결석신고서_김나래_1214.hwpx</b><small>서명 포함 · 한글 파일</small></span>
+            </span>
+            <p>적어서 보냅니다, 선생님.</p>
+          </div>
+          <div class="bubble bubble--t">
+            <p>잘 받았습니다. 담임 확인 칸은 제가 채울게요.</p>
+          </div>
+        </div>
+
+        <div class="parent__text">
+          <header class="sec__head" data-reveal>
+            <p class="sec__tag"><b>4</b>학부모용 화면</p>
+            <h2>학부모님이 처음부터<br />직접 적을 수도 있습니다.</h2>
+            <p class="sec__lead">주소 하나만 알림장이나 메신저로 알려 주세요. 학부모님이 학생 정보와 결석 내용을 적고, 서명까지 해서 냅니다.</p>
+          </header>
+          <ul class="ticks" data-reveal>
+            <li><b>인쇄해서 내거나</b> — PDF / 인쇄. 서명 칸을 비워 두고 인쇄한 뒤 종이에 직접 서명해도 됩니다.</li>
+            <li><b>파일로 보내거나</b> — 「HWPX 파일로 보내기」·「PDF 파일로 보내기」. 휴대전화에서는 공유 창이 열려 메신저로 바로 보냅니다.</li>
+            <li><b>담임 칸은 선생님 몫</b> — 담임이 적는 칸은 학부모용 화면에 나오지 않습니다. 받은 HWPX 는 한글에서 열어 「담임교사 확인서」를 채웁니다.</li>
+            <li><b>서버로 아무것도 보내지 않습니다</b> — 서명도 파일 안에 들어가고, 파일은 학부모님이 고른 대화방으로만 갑니다.</li>
+          </ul>
+          <p data-reveal><a class="btn btn--line" href="./?mode=parent">학부모용 화면 열어 보기 <span aria-hidden="true">→</span></a></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ 5 개인정보 ═════════════ -->
+    <section class="sec sec--night" id="privacy">
+      <div class="wrap">
+        <header class="sec__head" data-reveal>
+          <p class="sec__tag"><b>5</b>개인정보</p>
+          <h2>학생 정보는<br />이 브라우저를 떠나지 않습니다.</h2>
+          <p class="sec__lead">이 프로그램에는 신고서를 받아 두는 서버가 없습니다. 명단과 입력값은 지금 쓰는 브라우저에만 저장되고, 글꼴·양식·엔진도 모두 같은 사이트에서 받습니다.</p>
+          <span class="stamp stamp--box" aria-hidden="true">서버 저장 없음</span>
+        </header>
+
+        <div class="figures" data-reveal>
+          <div><b>0<small>건</small></b><span>서버에 저장되는<br />신고서 내용</span></div>
+          <div><b>AES<small>-256</small></b><span>서명은 링크 속 비밀 값으로<br />잠가서 보관</span></div>
+          <div><b>30<small>일</small></b><span>지나면 서명은<br />읽지 못하고 지워집니다</span></div>
+        </div>
+
+        <div class="ledger-wrap" data-reveal>
+          <table class="ledger">
+            <thead>
+              <tr><th scope="col">무엇을</th><th scope="col">어디에</th><th scope="col">언제까지</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">학생 명단 · 입력값</th>
+                <td>이 브라우저 안에만</td>
+                <td>직접 지울 때까지</td>
+              </tr>
+              <tr>
+                <th scope="row">서명 요청한 신고서 내용</th>
+                <td>링크의 <code>#</code> 뒤 — 브라우저는 이 부분을 서버로 보내지 않습니다</td>
+                <td>링크가 남아 있는 동안</td>
+              </tr>
+              <tr>
+                <th scope="row">보호자 서명 <small>그림 · 이름 · 시각</small></th>
+                <td>서명 보관소에 <b>암호화해서</b> (AES-256-GCM) — 보관소를 들여다봐도 누구의 서명인지 알 수 없습니다</td>
+                <td>서명한 날 + 30일</td>
+              </tr>
+              <tr>
+                <th scope="row">학부모용 화면에 적은 내용</th>
+                <td>학부모님 기기의 브라우저 안에만 — 서버로는 아무것도 보내지 않습니다</td>
+                <td>직접 지울 때까지</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="night-note" data-reveal>서명 요청 링크를 가진 사람은 누구나 내용을 볼 수 있습니다. <b>보호자 본인에게만</b> 보내 주세요. 함께 쓰는 컴퓨터라면 다 쓴 뒤 「모두 지우기」를 눌러 주세요.</p>
+      </div>
+    </section>
+
+    <!-- ═════════════ 6 작동 원리 ═════════════ -->
+    <section class="sec" id="how">
+      <div class="wrap">
+        <header class="sec__head" data-reveal>
+          <p class="sec__tag"><b>6</b>작동 원리</p>
+          <h2>한글 파일을 고치는 게 아니라,<br />빈칸을 찾아 채웁니다.</h2>
+          <p class="sec__lead">결석신고서 양식에는 누름틀이 없고 빈칸이 공백으로만 되어 있습니다. 그래서 문서를 편집하는 대신, 파일 속 본문에서 문단을 <b>글자 모양</b>으로 찾아 공백 자리에 값을 넣습니다.</p>
+        </header>
+
+        <ol class="pipe">
+          <li data-reveal>
+            <span class="pipe__no">1</span>
+            <h3>양식 열기</h3>
+            <p>HWPX 는 ZIP 입니다. 그 안에서 본문 XML <code>Contents/section0.xml</code> 을 꺼냅니다.</p>
+          </li>
+          <li data-reveal style="--d:.08s">
+            <span class="pipe__no">2</span>
+            <h3>문단 찾기</h3>
+            <p>자리가 아니라 글자 모양으로 찾습니다 — 「제 학년 반 번」, 「보호자(법정대리인) … (인)」.</p>
+          </li>
+          <li data-reveal style="--d:.16s">
+            <span class="pipe__no">3</span>
+            <h3>공백에 값 넣기</h3>
+            <p>빈칸 폭을 지켜서 넣고, 길면 글자를 줄이고, 고른 낱말에는 굵은 밑줄을 칩니다.</p>
+          </li>
+          <li data-reveal style="--d:.24s">
+            <span class="pipe__no">4</span>
+            <h3>그리기 · 내보내기</h3>
+            <p>rhwp 엔진(WebAssembly)이 미리보기와 인쇄를 그리고, 같은 파일을 한글이 만든 것과 같은 ZIP 으로 내려받습니다.</p>
+          </li>
+        </ol>
+
+        <div class="howgrid">
+          <div class="code" data-reveal>
+            <div class="code__bar">
+              <span class="code__file">양식.hwpx <i>›</i> Contents/section0.xml</span>
+              <button type="button" class="code__toggle" id="slots-toggle" aria-pressed="false">채우기 ▶</button>
+            </div>
+            <div class="slots" id="slots-main" aria-label="빈칸을 값으로 바꾸는 예시"></div>
+            <p class="code__foot"><span class="dot">·</span> 는 공백 한 칸입니다. 채운 뒤에도 줄의 길이가 그대로인 것을 보세요.</p>
+          </div>
+
+          <ul class="facts" data-reveal>
+            <li>
+              <h3>폼이 먼저 열립니다</h3>
+              <p>한글 엔진(약 11MB)은 뒤에서 받습니다. 양식 파일만 오면 바로 적을 수 있고, 한 번 받으면 브라우저가 기억합니다.</p>
+              <div class="loadbar" aria-hidden="true"><span></span><em>한글 엔진을 받는 중… 기다리지 않고 바로 적으셔도 됩니다</em></div>
+            </li>
+            <li>
+              <h3>테스트가 지킵니다</h3>
+              <p>만든 파일을 엔진으로 다시 열어 한 쪽인지, 칸마다 제자리인지, 서명이 (인) 위에 놓이는지 학교마다 확인합니다.</p>
+            </li>
+            <li>
+              <h3>서버가 없습니다</h3>
+              <p>정적 웹앱이라 어느 정적 호스팅에나 올릴 수 있습니다. 코드는 모두 공개되어 있습니다.</p>
+              <p class="techs"><span>TypeScript</span><span>Vite</span><span>rhwp · WebAssembly</span><span>MIT</span></p>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ 7 학교 양식 ═════════════ -->
+    <section class="sec sec--band" id="schools">
+      <div class="wrap">
+        <header class="sec__head" data-reveal>
+          <p class="sec__tag"><b>7</b>학교 양식</p>
+          <h2>학교마다 다른 양식,<br />고르기만 하면 됩니다.</h2>
+          <p class="sec__lead">학교 이름을 누르면 그 학교 양식으로 바로 열립니다.</p>
+        </header>
+
+        <ul class="schools">
+          <li data-reveal><a href="./?school=ganseong-es"><b>간성초등학교</b><span>기본 양식</span><i aria-hidden="true">→</i></a></li>
+          <li data-reveal style="--d:.04s"><a href="./?school=geoseong-es"><b>거성초등학교</b><span>결석종류가 「질병 · 미인정 · 기타 · 인정」</span><i aria-hidden="true">→</i></a></li>
+          <li data-reveal style="--d:.08s"><a href="./?school=goseong-ms"><b>고성중학교</b><span>결석 종류를 보호자가 고르고 「담임의견」 칸이 있음</span><i aria-hidden="true">→</i></a></li>
+          <li data-reveal><a href="./?school=ayajin-es"><b>아야진초등학교</b><span>결석내용 칸이 빈칸, 발행일은 월·일만 이어 적음</span><i aria-hidden="true">→</i></a></li>
+          <li data-reveal style="--d:.04s"><a href="./?school=inheung-es"><b>인흥초등학교</b><span>괄호 대신 <code>[ ]</code> 칸에 √ 표시</span><i aria-hidden="true">→</i></a></li>
+          <li data-reveal style="--d:.08s"><a href="./?school=cheonjin-es"><b>천진초등학교</b><span>반 칸이 없는 「제 학년 번」</span><i aria-hidden="true">→</i></a></li>
+          <li class="schools__add" data-reveal>
+            <a href="https://github.com/ngryun/absence-report-form#학교-양식-더하기" target="_blank" rel="noopener noreferrer">
+              <b>＋ 우리 학교 양식 더하기</b>
+              <span>학교에서 받은 HWPX 를 도구로 다듬어 넣으면 됩니다. 결석신고서 쪽만 남기고, 문서 속성의 이름도 비워 줍니다.</span>
+              <i aria-hidden="true">↗</i>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ═════════════ 8 알아 둘 점 ═════════════ -->
+    <section class="sec" id="notes">
+      <div class="wrap notes">
+        <header class="sec__head" data-reveal>
+          <p class="sec__tag"><b>8</b>알아 둘 점</p>
+          <h2>쓰기 전에<br />알아 두면 좋은 것.</h2>
+        </header>
+        <div class="qa" data-reveal>
+          <details open>
+            <summary>한글에서 한 번 열어 확인해 주세요</summary>
+            <p>미리보기는 rhwp 엔진이 그린 것입니다. 표와 글줄의 위치는 한글과 같게 나오지만, 글자를 줄이거나 두 줄로 넘긴 신고서는 한글이 줄을 다시 나누므로 처음 한 번은 한글에서 열어 한 쪽인지 봐 주세요. 간성초 말고는 아직 한글에서 열어 확인하지 못했습니다.</p>
+          </details>
+          <details>
+            <summary>미리보기의 글꼴이 한글과 달라 보입니다</summary>
+            <p>저작권 문제로 양식의 글꼴(굴림체 · 돋움 · 맑은 고딕 …) 대신 공개 글꼴을 씁니다. 글자 폭은 양식 글꼴의 것으로 셈하므로 줄과 칸의 자리는 같고, 내려받은 HWPX 는 양식의 글꼴 그대로입니다.</p>
+          </details>
+          <details>
+            <summary>HWP 파일이 필요합니다</summary>
+            <p>내려받는 파일은 HWPX 입니다. HWP(구 형식)가 필요하면 한글에서 「다른 이름으로 저장」 하세요.</p>
+          </details>
+          <details>
+            <summary>처음 열 때 미리보기가 늦게 뜹니다</summary>
+            <p>한글 엔진이 커서 처음 한 번은 약 11MB 를 받습니다. 그동안에도 입력 폼은 바로 쓸 수 있고, 미리보기 자리에는 몇 % 받았는지 보입니다. 한 번 받으면 브라우저가 기억합니다.</p>
+          </details>
+          <details>
+            <summary>공휴일은 어디까지 아나요</summary>
+            <p>2026~2027년 공휴일(대체공휴일 포함)이 들어 있습니다. 임시공휴일·재량휴업일·방학은 알 수 없으니, 그런 날이 끼면 일수 칸을 직접 고쳐 주세요.</p>
+          </details>
+          <details>
+            <summary>돈이 드나요</summary>
+            <p>들지 않습니다. 코드는 MIT 라이선스로 공개되어 있어 누구나 가져다 고쳐 쓸 수 있습니다.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════════ 맺음 ═════════════ -->
+    <section class="final">
+      <div class="wrap final__in" data-reveal>
+        <h2>오늘 결석신고서 한 장,<br />여기서 써 보세요.</h2>
+        <p>설치도 가입도 없습니다. 열면 바로 적을 수 있습니다.</p>
+        <a class="btn btn--paper" href="./">지금 바로 쓰기 <span aria-hidden="true">→</span></a>
+        <span class="stamp stamp--final" aria-hidden="true">확인</span>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot__in">
+      <p><b>결석신고서 작성</b> · MIT License</p>
+      <p>
+        <a href="https://github.com/ngryun/absence-report-form" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <span aria-hidden="true">·</span>
+        HWP 처리 엔진 <a href="https://github.com/edwardkim/rhwp" target="_blank" rel="noopener noreferrer">rhwp (@rhwp/core, MIT)</a>
+        <span aria-hidden="true">·</span>
+        글꼴 Pretendard · Noto Serif KR · D2Coding (SIL OFL)
+      </p>
+    </div>
+  </footer>
+
+  <script type="module" src="/src/about.ts"></script>
+</body>
+</html>
