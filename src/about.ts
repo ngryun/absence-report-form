@@ -7,6 +7,7 @@
 import { countSchoolDays, describeDayCount, parseDateValue, shiftDate, shortDate, todayValue, WEEKDAY_HOLIDAYS } from './date-utils.ts';
 import { parseRoster, type Student } from './roster.ts';
 import { createSignaturePad, type SignaturePad } from './signature-pad.ts';
+import { setupCredit } from './credit.ts';
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -829,3 +830,4 @@ setupMarks();
 setupFit();
 setupSlots();
 setupSign();
+setupCredit();

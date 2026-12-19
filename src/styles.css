@@ -104,8 +104,9 @@ html, body {
 }
 .app-footer a { color: #374151; font-weight: 600; text-decoration: none; }
 .app-footer a:hover { text-decoration: underline; }
-/* 만든 사람·라이선스는 왼쪽 끝에, 양식·엔진 안내는 오른쪽에. */
-.app-footer__maker { margin-right: auto; }
+/* 「문의」(누르거나 올리면 만든 사람이 뜸, src/credit.ts)·라이선스는 왼쪽 끝에, 양식·엔진 안내는 오른쪽에. */
+.app-footer__credit { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; }
+.app-footer .credit__btn { padding: 0 8px; font-size: 11px; }
 
 /* ───────────── 입력 폼 ───────────── */
 .form-pane {
@@ -779,11 +780,10 @@ html[data-mode="parent"] .form-tabs { grid-template-columns: repeat(2, minmax(0,
   .panel-toggle { width: 40px; height: 40px; padding: 0; }
   .panel-toggle__label { display: none; }
   .header-link { height: 40px; }
-  .app-footer { flex-wrap: wrap; row-gap: 0; overflow: hidden; white-space: nowrap; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
-  .app-footer__maker, .app-footer__info { overflow: hidden; text-overflow: ellipsis; }
-  /* 좁은 화면 — 만든 사람은 첫 줄에 다 보이게, 양식·엔진 안내는 둘째 줄에 한 줄로(넘치면 … 으로). */
-  .app-footer__maker { flex: 0 0 100%; }
-  .app-footer__info { flex: 1 1 100%; min-width: 0; text-align: right; }
+  .app-footer { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+  /* 좁은 화면 — 「문의 · MIT License」는 그대로, 양식·엔진 안내는 남는 폭에 한 줄로(넘치면 … 으로). */
+  .app-footer__credit { flex: 0 0 auto; }
+  .app-footer__info { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
   .mobile-toolbar {
     position: absolute;
     left: 0;

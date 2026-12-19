@@ -1,0 +1,50 @@
+/* 「문의」 단추와, 누르거나 마우스를 올리면 뜨는 만든 사람 카드 (src/credit.ts).
+   카드 안의 글자색은 바닥글의 색(.app-footer a, .foot b …)을 물려받지 않게 .credit 를 앞에 붙여 정한다. */
+.credit { display: inline-block; }
+
+.credit__btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 9px;
+  border: 1px solid #d1d5db;
+  border-radius: 999px;
+  background: #fff;
+  color: #374151;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.credit__btn:hover, .credit__btn[aria-expanded="true"] { border-color: #9ca3af; background: #f3f4f6; }
+.credit__btn:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+
+.credit .credit__card {
+  position: fixed;
+  z-index: 1000;
+  display: block;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 12px 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(17, 24, 39, 0.2);
+  color: #374151;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+  text-align: left;
+  white-space: normal;
+  animation: credit-in 0.14s ease-out;
+}
+.credit .credit__card[hidden] { display: none; }
+.credit .credit__label { display: block; margin-bottom: 2px; color: #6b7280; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; }
+.credit .credit__who { display: block; color: #111827; font-size: 14px; }
+.credit .credit__who b { color: #111827; font-weight: 700; }
+.credit .credit__lic { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: 12px; }
+.credit .credit__card a { color: #2563eb; font-weight: 600; text-decoration: underline; }
+
+@keyframes credit-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .credit .credit__card { animation: none; } }
+@media print { .credit .credit__card { display: none; } }

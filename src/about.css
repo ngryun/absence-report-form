@@ -822,6 +822,9 @@ h3 { font: 700 20px/1.4 var(--sans); letter-spacing: -0.01em; }
 .foot__in { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 40px; }
 .foot__col { display: grid; align-content: start; gap: 2px; }
 .foot__name { font-size: 15px; }
+.foot__credit { margin-top: 6px; }
+.foot .credit__btn { padding: 2px 12px; border-color: #4b5563; background: transparent; color: #e5e7eb; }
+.foot .credit__btn:hover, .foot .credit__btn[aria-expanded="true"] { border-color: #9ca3af; background: rgba(255, 255, 255, 0.08); }
 .foot b { color: #fff; }
 .foot a { color: #e5e7eb; }
 

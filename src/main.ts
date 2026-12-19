@@ -21,6 +21,7 @@ import { locateSpots } from './preview-spots.ts';
 import { setupPreviewEdit, type EditChoice, type EditSpec, type PreviewEdit, type SpotInfo } from './preview-edit.ts';
 import { parseSignLink, type SharedReport, type SignedRecord } from './sign-link.ts';
 import { DEFAULT_SCHOOL, SCHOOLS, findSchool, templatePath } from './schools.ts';
+import { setupCredit } from './credit.ts';
 
 // ---------------------------------------------------------------------------
 // 누가 쓰는 화면인가
@@ -1510,6 +1511,8 @@ async function openIncomingReport(): Promise<void> {
     setStatus(`받은 결석신고서를 열지 못했습니다: ${describeError(err)}`, true);
   }
 }
+
+setupCredit();
 
 initialize().catch((err) => {
   console.error('[absence-form] 초기화 실패:', err);
