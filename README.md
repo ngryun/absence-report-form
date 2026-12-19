@@ -6,6 +6,8 @@
 
 **쓰는 법 · 작동 원리 한눈에 보기 → https://ngryun.github.io/absence-report-form/about.html** (눌러 보는 시연이 있는 소개 화면)
 
+만든 사람: 강원 고성교육지원청 장학사 남궁연 · [MIT License](LICENSE) — 누구나 가져가 고쳐 써도 됩니다. 다만 원저작자 표시는 남겨 주세요.
+
 [출장신청서 자동작성(business-trip-form)](https://github.com/ngryun/business-trip-form)과 같은 구조(Vite + TypeScript + rhwp 엔진)로 만들었습니다.
 
 학생 명단과 입력값은 **이 브라우저에만** 저장되고 어디로도 보내지 않습니다. 글꼴·양식·엔진도 모두 같은 사이트에서 받습니다.
@@ -184,4 +186,4 @@ npm run build
 
 - HWP 처리 엔진: [rhwp](https://github.com/edwardkim/rhwp) (`@rhwp/core`, MIT). `src/upstream/` 은 rhwp-studio 의 뷰어 코드입니다. 엔진에 함께 든 글꼴·코드의 라이선스 고지는 빌드할 때 `dist/licenses/rhwp/` 로 같이 나갑니다.
 - 글꼴: `assets/fonts/FONTS.md` 참고 (모두 SIL OFL).
-- 이 저장소의 코드는 MIT 라이선스입니다.
+- 이 저장소의 코드는 [MIT 라이선스](LICENSE)입니다 (Copyright (c) 2026 남궁연). 누구나 가져가 고치고 다시 배포해도 됩니다. 다만 **원저작자 표시**는 남겨 주세요 — 가져간 코드에 `LICENSE` 의 저작권 문구와 라이선스 문구를 함께 넣으면 됩니다.

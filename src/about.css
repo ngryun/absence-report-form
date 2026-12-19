@@ -819,7 +819,9 @@ h3 { font: 700 20px/1.4 var(--sans); letter-spacing: -0.01em; }
 @keyframes stamp-final { from { opacity: 0; transform: rotate(-30deg) scale(2.2); } to { opacity: 0.9; transform: rotate(-14deg) scale(1); } }
 
 .foot { padding: 28px 0; background: var(--ink); color: #9ca3af; font-size: 13.5px; line-height: 1.6; }
-.foot__in { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
+.foot__in { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 40px; }
+.foot__col { display: grid; align-content: start; gap: 2px; }
+.foot__name { font-size: 15px; }
 .foot b { color: #fff; }
 .foot a { color: #e5e7eb; }
 
